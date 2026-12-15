@@ -18,3 +18,4 @@ Versi uji berjalan di browser dan tidak tersimpan: setiap kali dibuka, situs dib
 ## Status
 
 - Hari 1: kerangka repo dan versi uji WordPress + WooCommerce
+- Hari 2: 30 produk masuk dengan harga sementara (harga tertinggi reseller, dibulatkan ke atas ke ribuan); foto menyusul
