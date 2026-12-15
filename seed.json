@@ -544,5 +544,89 @@
         "5–7 hari"
       ]
     }
+  ],
+  "categories": [
+    {
+      "key": "pompa",
+      "name": "Pompa",
+      "title": "Pompa Air Celup & Power Head Aquarium",
+      "desc": "Pompa air celup dan power head Sakkai Pro untuk sirkulasi akuarium, aquascape, kolam, dan hidroponik. Pilih berdasarkan debit air dan tinggi angkat.",
+      "order": 1
+    },
+    {
+      "key": "filter",
+      "name": "Filter",
+      "title": "Filter Aquarium: Gantung, Internal, Canister & Sponge",
+      "desc": "Filter gantung (hang on), filter internal, filter canister eksternal, filter atas, dan sponge filter Sakkai Pro. Pilih sesuai volume air akuarium Anda.",
+      "order": 2
+    },
+    {
+      "key": "lampu",
+      "name": "Lampu",
+      "title": "Lampu LED Aquascape & Aquarium",
+      "desc": "Lampu LED gantung Sakkai Pro seri H untuk akuarium 20 sampai 60 cm. Pilih sesuai panjang akuarium.",
+      "order": 3
+    },
+    {
+      "key": "aerator",
+      "name": "Aerator",
+      "title": "Aerator & Pompa Udara Aquarium",
+      "desc": "Aerator Sakkai Pro 1 lubang, 2 lubang, dan AC/DC untuk menambah oksigen di akuarium.",
+      "order": 4
+    },
+    {
+      "key": "media",
+      "name": "Media Filter",
+      "title": "Media Filter Aquarium",
+      "desc": "Media filter biologis dan mekanis Sakkai Pro: rumah bakteri, kapas, dan busa filter.",
+      "order": 5
+    }
+  ],
+  "articles": [
+    {
+      "slug": "filter-akuarium-60-cm",
+      "title": "Filter akuarium 60 cm pakai apa?",
+      "metaTitle": "Filter Aquarium 60 cm Pakai Apa? Cara Memilih",
+      "desc": "Cara memilih filter untuk akuarium 60 cm: hitung volume air, pahami jenis filter gantung, internal, canister, dan sponge.",
+      "kicker": "Panduan",
+      "cardTitle": "Filter akuarium 60 cm pakai apa?",
+      "teaser": "Hitung volume air, lalu pilih jenis filter yang pas.",
+      "crumb": "Panduan",
+      "cat": "filter",
+      "wide": false,
+      "order": 1,
+      "status": "tampil",
+      "body": "> **Jawaban singkat:** hitung dulu volume air. Akuarium 60 × 30 × 30 cm berisi sekitar **54 liter** sebelum dikurangi pasir, batu, dan dekorasi. Pilih filter yang kapasitasnya sesuai volume itu menurut spesifikasi pabrik. Untuk akuarium ukuran ini biasanya dipakai filter gantung, filter internal, atau canister kecil.\n\n## 1. Hitung volume air\nRumusnya: panjang × lebar × tinggi air (cm) ÷ 1.000 = liter. Pakai tinggi *air*, bukan tinggi kaca.\n\n| Ukuran akuarium | Tinggi air | Perkiraan volume |\n| 60 × 30 × 36 cm | 30 cm | ±54 liter |\n| 60 × 35 × 40 cm | 35 cm | ±73 liter |\n| 60 × 40 × 45 cm | 40 cm | ±96 liter |\n\n## 2. Pilih jenis filter\n- **Filter gantung (hang on).** Dipasang di bibir kaca, praktis dan tidak makan tempat di dalam akuarium. Lihat [AA-501](/produk/AA-501), [AA-502](/produk/AA-502), [AA-503](/produk/AA-503).\n- **Filter internal.** Diletakkan di dalam air, cocok untuk akuarium kecil sampai sedang. Lihat [FG-800L](/produk/FG-800L), [ECO-1200L](/produk/ECO-1200L).\n- **Filter canister (eksternal).** Ruang media lebih besar dan selang bisa disembunyikan, sering dipilih untuk aquascape. Lihat [EF-400](/produk/EF-400), [EF-500](/produk/EF-500).\n- **Sponge filter.** Lembut untuk burayak dan udang, butuh aerator. Lihat [AA-1330](/produk/AA-1330).\n\n## 3. Masih ragu?\nTanyakan ke [Asisten Sakkai Pro](chat). Asisten akan menanyakan ukuran akuarium Anda dan menyarankan model yang tersedia."
+    },
+    {
+      "slug": "perbedaan-aa501-aa502-aa503",
+      "title": "Perbedaan Sakkai Pro AA-501, AA-502, dan AA-503",
+      "metaTitle": "Perbedaan Sakkai Pro AA-501, AA-502, dan AA-503",
+      "desc": "Perbandingan filter gantung ultra tipis Sakkai Pro AA-501, AA-502, dan AA-503: debit, daya, ukuran, dan kapasitas akuarium.",
+      "kicker": "Perbandingan",
+      "cardTitle": "Perbedaan AA-501, AA-502, dan AA-503",
+      "teaser": "Bandingkan tiga filter gantung ultra tipis.",
+      "crumb": "Perbandingan",
+      "cat": "filter",
+      "wide": true,
+      "order": 2,
+      "status": "tampil",
+      "body": ":: Ketiganya filter gantung ultra tipis. Perbedaannya ada di debit air, daya, ukuran, dan kapasitas akuarium yang didukung.\n\n[[bandingkan:AA-501,AA-502,AA-503]]"
+    },
+    {
+      "slug": "pompa-aerator-atau-filter",
+      "title": "Butuh pompa, aerator, atau filter?",
+      "metaTitle": "Butuh Pompa, Aerator, atau Filter? Bedanya Apa",
+      "desc": "Penjelasan singkat fungsi pompa air, aerator, dan filter akuarium, serta kapan masing-masing dipakai.",
+      "kicker": "Dasar",
+      "cardTitle": "Butuh pompa, aerator, atau filter?",
+      "teaser": "Fungsi masing-masing alat dan kapan dipakai.",
+      "crumb": "Panduan",
+      "cat": null,
+      "wide": false,
+      "order": 3,
+      "status": "tampil",
+      "body": "> **Jawaban singkat:** **filter** membersihkan air, **pompa air** menggerakkan air (sirkulasi, air mancur, sump, kolam), dan **aerator** menambah oksigen lewat gelembung udara. Banyak akuarium memakai filter dan aerator sekaligus.\n\n## Pompa air celup & power head\nDipakai untuk mengalirkan air ke filter atas, sump, air mancur, kolam, atau hidroponik. Pilih berdasarkan debit dan tinggi angkat. [Lihat pompa](/kategori/pompa)\n\n## Aerator\nMemompa udara lewat selang dan batu aerasi. Berguna untuk ikan yang butuh banyak oksigen, sponge filter, atau sebagai cadangan. Model AC/DC tetap bisa menyala dengan baterai saat listrik padam. [Lihat aerator](/kategori/aerator)\n\n## Filter\nMenyaring kotoran dan menjadi rumah bakteri baik yang mengurai racun dari sisa pakan dan kotoran ikan. [Lihat filter](/kategori/filter) · [Panduan filter 60 cm](/panduan/filter-akuarium-60-cm)"
+    }
   ]
 }

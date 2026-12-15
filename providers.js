@@ -94,7 +94,7 @@ function letter(o){
  const title=(o.live?'':'[UJI] ')+messages[o.status]+' - '+o.id
  const body=[title,'',...o.items.map(i=>i.card+' x '+i.q),'Total termasuk ongkir Rp'+o.total.toLocaleString('id-ID'),o.courier,
   o.resi?'Resi '+o.resi:'', o.status==='pending'?(o.mid?'Buka Cek Pesanan untuk membayar via Midtrans.':o.bank):'',
-  url?url+'/#/cek-pesanan?id='+o.id:'Cek status di menu Cek Pesanan dengan nomor pesanan dan email.',
+  url?url+'/cek-pesanan?id='+o.id:'Cek status di menu Cek Pesanan dengan nomor pesanan dan email.',
   o.live?'':'Pesanan uji. Jangan kirim uang.','Sakkai Pro'].join('\r\n')
  return {live:o.live,to:o.live?o.email:from,title,body}
 }

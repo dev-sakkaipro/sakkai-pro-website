@@ -48,6 +48,16 @@ The first start imports seed.json once. Later changes are stored in data/shop.sq
 
 Every page has its own address: `/produk/AA-501`, `/kategori/filter`, `/panduan/...`, `/info/...`. Old `#/` links still work and are moved to the new address. The server sends each page with its own title, description, canonical link, social preview tags and readable content, and product pages carry Google product data (JSON-LD: price in IDR, stock, SKU, brand) and breadcrumbs. `/sitemap.xml` lists the public pages and `/robots.txt` keeps cart, checkout, account, order and admin pages out. Category and guide titles live in `public/catalog.js`, shared by the browser and the server.
 
+## Catalog data
+
+Products, categories and articles are stored in the database. On the first start they come from `seed.json`; a shop created before categories and articles moved there gets them on its next start, and edits made later are kept.
+
+- **Categories** (`category`): key, name, title, description, order. A product's category must be one of these keys.
+- **Articles** (`article`): slug, title, meta title, description, card title, kicker and teaser for the home page, breadcrumb, category, wide layout, order, status, and the body. The body uses the short text format described at the top of `public/markup.js` (headings, lead, answer box, lists, tables, links, `[[bandingkan:AA-501,AA-502]]` comparison tables). Everything is escaped, so no HTML in an article reaches the page.
+- **Product details** besides price, stock and weight: `short`, `desc`, `gallery` (up to 8 photos), `specs` (name and value pairs), `box`, `warranty`, `dims` (cm), `market` (Tokopedia, Shopee, TikTok Shop links), `gtin`, `faq`, and `status` (`tampil`, `sembunyi`, `arsip`). A detail changes only when a save sends it. Hidden and archived products are left out of the shop, the sitemap and checkout; the admin still sees them.
+
+Old order links `/pesanan/SP-…` open `/cek-pesanan?id=SP-…`.
+
 ## Admin two-step sign-in (2FA)
 
 Stop the server, run `npm run admin-2fa` with the same DATA_DIR, and add the printed key to an authenticator app (Google Authenticator, Authy, 1Password). From then on the admin sign-in asks for the 6-digit code; each code works once. `npm run admin-2fa-off` turns it off. Both sign the admin out.

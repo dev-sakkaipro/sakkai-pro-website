@@ -33,6 +33,19 @@ if(!get('shop'))atomic(()=>{
  for(const p of products)put('product',{...p,version:1},p.slug)
  put('shop',{cities,couriers,wa:'',bank:'',contact:'',returns:'Hubungi toko dengan nomor pesanan dan foto produk untuk mengajukan retur.',live:false,version:1})
 })
+// Categories and articles live in the database so they can be edited from admin.
+// A shop created before this change gets them from seed.json on its next start.
+{
+ const seed=JSON.parse(readFileSync('seed.json'))
+ atomic(()=>{
+  if(!one("select 1 from docs where kind='category'"))for(const c of seed.categories)put('category',{...c,version:1},c.key)
+  if(!one("select 1 from docs where kind='article'"))for(const a of seed.articles)put('article',{...a,version:1},a.slug)
+ })
+}
+const categories=()=>all("select body from docs where kind='category'").sort((a,b)=>a.order-b.order||a.key.localeCompare(b.key))
+const catMap=()=>Object.fromEntries(categories().map(c=>[c.key,c]))
+const visible=p=>!!p&&(p.status??'tampil')==='tampil'
+const articles=()=>all("select body from docs where kind='article'").filter(visible).sort((a,b)=>a.order-b.order)
 const profiles=setupProfiles({dir,get,put})
 const providers=profiles.forMode
 function account(email,password){
@@ -69,16 +82,40 @@ function limit(key,n){
 }
 setInterval(()=>{for(const [k,v] of buckets)if(v.until<Date.now())buckets.delete(k)
  run('delete from sessions where expiry<?',Date.now())},60000).unref()
+// Product details added for the full product page and Google. Each one changes only when the
+// request carries it, so the current admin form (which does not send them yet) keeps what is saved.
+const MARKETS={tokopedia:/^https:\/\/(www\.)?tokopedia\.com\//,shopee:/^https:\/\/(www\.)?shopee\.co\.id\//,tiktok:/^https:\/\/(www\.|shop\.)?tiktok\.com\//}
+const photoURL=v=>{v=str(v,500);check(/^https:\/\/[^\s"<>]+$/i.test(v)||/^\/images\/[\w+-]+\.webp$/.test(v),'Gunakan URL foto HTTPS.');return v}
+const list=(v,max)=>{check(Array.isArray(v)&&v.length<=max);return v}
+function extras(b){
+ const o={}
+ if('short' in b)o.short=str(b.short,200,0)
+ if('desc' in b)o.desc=str(b.desc,5000,0)
+ if('gallery' in b)o.gallery=list(b.gallery,8).map(photoURL)
+ if('specs' in b)o.specs=list(b.specs,30).map(x=>({k:str(x?.k,60),v:str(x?.v,120)}))
+ if('box' in b)o.box=list(b.box,20).map(x=>str(x,80))
+ if('warranty' in b)o.warranty=str(b.warranty,300,0)
+ if('dims' in b)o.dims=b.dims===null?null:{l:num(b.dims?.l,500,1),w:num(b.dims?.w,500,1),h:num(b.dims?.h,500,1)}
+ if('market' in b){
+  check(b.market&&typeof b.market==='object')
+  o.market={}
+  for(const k of Object.keys(MARKETS)){const v=str(b.market[k]??'',300,0);check(!v||MARKETS[k].test(v),'Periksa link marketplace.');if(v)o.market[k]=v}
+ }
+ if('gtin' in b){o.gtin=str(b.gtin,14,0);check(!o.gtin||/^(\d{8}|\d{12,14})$/.test(o.gtin),'Barcode harus 8, 12, 13, atau 14 angka.')}
+ if('status' in b){check(['tampil','sembunyi','arsip'].includes(b.status),'Pilih status tampil.');o.status=b.status}
+ if('faq' in b)o.faq=list(b.faq,10).map(x=>({q:str(x?.q,200),a:str(x?.a,1000)}))
+ return o
+}
 function saveProduct(b){
  const slug=str(b.slug,50)
  check(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(slug),'Gunakan kode tanpa spasi.')
  const p=get('product',slug)
  check((p?.version||0)===b.version,'Produk berubah atau kode sudah ada. Muat ulang.',409)
- check(['filter','pompa','lampu','media','aerator'].includes(b.c))
+ check(Object.hasOwn(catMap(),String(b.c)),'Pilih kategori.')
  const photo=str(b.photo,500,0)
  check(!photo||photo===p?.photo||/^https:\/\/[^\s"<>]+$/i.test(photo),'Gunakan URL foto HTTPS.')
  const card=str(b.card,100),m=p?.m||slug
- const product={...p,slug,m,sku:p?.sku||'SP-'+slug,card,title:p?.card===card?p.title:'Sakkai Pro '+card,t:p?.card===card?p.t:card,c:b.c,sub:str(b.sub,60),spec:str(b.spec,1500,0),photo,stock:num(b.stock,1000000),sim:num(b.sim,1e9,1),w:num(b.grams,100000,1)/1000,version:b.version+1}
+ const product={...p,slug,m,sku:p?.sku||'SP-'+slug,card,title:p?.card===card?p.title:'Sakkai Pro '+card,t:p?.card===card?p.t:card,c:b.c,sub:str(b.sub,60),spec:str(b.spec,1500,0),photo,stock:num(b.stock,1000000),sim:num(b.sim,1e9,1),w:num(b.grams,100000,1)/1000,...extras(b),version:b.version+1}
  put('product',product,slug)
  return product
 }
@@ -136,7 +173,7 @@ async function quote(b,shop){
  check(Array.isArray(b.items)&&b.items.length&&b.items.length<=100)
  const lines=b.items.map(({s,q})=>{
   const p=get('product',str(s))
-  check(p&&p.stock>=num(q,99,1),'Periksa stok.')
+  check(visible(p)&&p.stock>=num(q,99,1),'Periksa stok.')
   return {card:p.card,price:p.sim,grams:Math.round(p.w*1000),q}
  })
  return rates(b.postal,lines)
@@ -232,7 +269,7 @@ function checkout(b,user,shop,service){
  const seen=new Set()
  const items=b.items.map(({s,q})=>{
   const p=get('product',str(s));num(q,99,1)
-  check(p&&!seen.has(s)&&p.stock>=q,'Stok tidak cukup. Periksa keranjang.',409)
+  check(visible(p)&&!seen.has(s)&&p.stock>=q,'Stok tidak cukup. Periksa keranjang.',409)
   seen.add(s);p.stock-=q;p.version++;put('product',p,s)
   sub+=p.sim*q;g+=Math.round(p.w*1000)*q
   return {s,q,card:p.card,sku:p.sku,price:p.sim,grams:Math.round(p.w*1000)}
@@ -270,7 +307,8 @@ async function api(path,b,req,res){
  const ip=req.socket.remoteAddress
  if(path==='/api/store'){
  const {bank,...settings}=shop;settings.services=services
- return {products:all("select body from docs where kind='product'"),settings,user}
+ const products=all("select body from docs where kind='product'")
+ return {products:admin?products:products.filter(visible),categories:catMap(),articles:articles(),settings,user}
  }
  if(path==='/api/logout'){run('delete from sessions where id=?',sid);cookie('',0);return {}}
  if(path==='/api/login'||path==='/api/register'){
@@ -372,15 +410,18 @@ createServer(async(req,res)=>{
  }
  check(req.method==='GET'||req.method==='HEAD','Metode tidak didukung.',405)
  if(!indexing())res.setHeader('X-Robots-Tag','noindex, nofollow')
- const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
+ const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/markup.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
  if(mime){res.setHeader('Content-Type',mime);return res.end(readFileSync('public'+path))}
  const base=siteUrl(req)
  if(path==='/robots.txt'){res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(robots(base))}
- const products=all("select body from docs where kind='product'")
- if(path==='/sitemap.xml'){res.setHeader('Content-Type','application/xml; charset=utf-8');return res.end(sitemap(base,products))}
+ const data={products:all("select body from docs where kind='product'").filter(visible),cats:catMap(),articles:articles()}
+ if(path==='/sitemap.xml'){res.setHeader('Content-Type','application/xml; charset=utf-8');return res.end(sitemap(base,data))}
+ // Old order links (/pesanan/SP-…) open the order check page.
+ const old=path.match(/^\/pesanan\/(SP-[A-F0-9]+)\/?$/)
+ if(old){res.writeHead(301,{location:'/cek-pesanan?id='+old[1]});return res.end()}
  if(path==='/index.html'){res.writeHead(301,{location:'/'});return res.end()}
  // Every other address is a page of the shop: send index.html with that page's title, description and content.
- const info=page(path,products)
+ const info=page(path,data)
  res.statusCode=info.status
  res.setHeader('Content-Type','text/html; charset=utf-8')
  res.end(render(readFileSync('public/index.html','utf8'),info,base,path))

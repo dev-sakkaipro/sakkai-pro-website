@@ -1,13 +1,16 @@
 import {panel} from './admin.js'
-import {CATS,ALL,HOME,GUIDE_META,productDesc} from './catalog.js'
+import {ALL,HOME,INFO_TITLES,productDesc} from './catalog.js'
+import {article} from './markup.js'
 async function api(route,data={}){
  const response=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-Shop':'1'},body:JSON.stringify(data)})
  const result=await response.json()
  if(!response.ok)throw Error(result.error)
  return result
 }
-const {products:P,user,settings}=await api('store').catch(e=>{document.querySelector('#app').textContent='Toko belum dapat dimuat. Muat ulang halaman.';throw e})
+const {products:P,user,settings,categories:CATS,articles:ARTS}=await api('store').catch(e=>{document.querySelector('#app').textContent='Toko belum dapat dimuat. Muat ulang halaman.';throw e})
 const {mid,bite}=settings.services
+const ART=Object.fromEntries(ARTS.map(a=>[a.slug,a]))
+const catName=p=>esc(CATS[p.c]?.name||p.sub)
 const returned=new URLSearchParams(location.search).get('order')
 if(returned&&/^SP-[A-F0-9]+$/.test(returned))history.replaceState(null,'','/cek-pesanan?id='+returned)
 if(mid){
@@ -62,7 +65,7 @@ function search(q){
     if(mn===n){s=100;exact=true}
     else if(n.length>=4&&n.includes(mn)){s=95;exact=true}
     else if(n.length>=2&&mn.startsWith(n))s=80;
-    else{const hay=(p.card+' '+p.t+' '+CATS[p.c].name+' '+p.sub).toLowerCase();const hits=toks.filter(t=>hay.includes(t)).length;if(hits)s=10*hits+(hits===toks.length?20:0);}
+    else{const hay=(p.card+' '+p.t+' '+(CATS[p.c]?.name||'')+' '+p.sub).toLowerCase();const hits=toks.filter(t=>hay.includes(t)).length;if(hits)s=10*hits+(hits===toks.length?20:0);}
     return{p,s,exact};
   }).filter(x=>x.s>0).sort((a,b)=>b.s-a.s);
 }
@@ -85,7 +88,6 @@ sugg.addEventListener('click',()=>{sugg.classList.remove('on');qEl.value=''});
 /* views */
 function nb(t){return esc(t).replace(/([A-Z]{1,4}-[0-9]+[A-Z]*)/g,'<span class="nw">$1</span>')}
 function card(p){return `<a class="card" href="/produk/${encodeURIComponent(p.slug)}"><div class="ph">${pic(p)}</div><div class="cb"><div class="cat">${esc(p.sub)}</div><div class="cn">${nb(p.card)}</div><div class="cp">${fmt(p.sim)}</div></div></a>`}
-const guideMeta=k=>setMeta(GUIDE_META[k].title+' | Sakkai Pro',GUIDE_META[k].desc);
 function setMeta(title,desc){document.title=title;const m=document.querySelector('meta[name=description]');if(desc)m.setAttribute('content',desc);}
 const FEATURED=['AA-103','AA-501','H-600','AA-410','AA-502','EF-500','ECO-1200L','AA-1600'];
 
@@ -93,7 +95,7 @@ function shopBlock(list,opts={}){
   const cats=opts.cats||Object.keys(CATS);
   return `<div class="shop">
    <aside class="side"><span class="flb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Saring</span>
-    <div class="grp"><h4>Kategori Produk <span>⌃</span></h4>${cats.map(k=>`<label><input type="checkbox" data-fc="${k}"> ${CATS[k].name}</label>`).join('')}</div>
+    <div class="grp"><h4>Kategori Produk <span>⌃</span></h4>${cats.map(k=>`<label><input type="checkbox" data-fc="${k}"> ${esc(CATS[k].name)}</label>`).join('')}</div>
     <div class="grp"><h4>Stok <span>⌃</span></h4><label><input type="checkbox" data-fs="1"> Tersedia</label></div>
    </aside>
    <div><div class="grid" id="pgrid">${list.map(card).join('')}</div><div id="pnote"></div></div>
@@ -136,7 +138,7 @@ function vHome(){
   </section>
 
   <h2 class="sec">Belanja per kategori</h2>
-  <div class="catchips">${Object.keys(CATS).map(k=>`<a class="chip" href="/kategori/${k}">${ICON[k]}${CATS[k].name}</a>`).join('')}</div>
+  <div class="catchips">${Object.keys(CATS).map(k=>`<a class="chip" href="/kategori/${k}">${ICON[k]||''}${esc(CATS[k].name)}</a>`).join('')}</div>
 
   <h2 class="sec">Produk pilihan</h2>
   ${shopBlock(all)}
@@ -150,9 +152,7 @@ function vHome(){
 
   <h2 class="sec">Panduan memilih</h2>
   <div class="guides">
-    <a class="gcard" href="/panduan/filter-akuarium-60-cm"><span class="k">Panduan</span><b>Filter akuarium 60 cm pakai apa?</b><span>Hitung volume air, lalu pilih jenis filter yang pas.</span></a>
-    <a class="gcard" href="/panduan/perbedaan-aa501-aa502-aa503"><span class="k">Perbandingan</span><b>Perbedaan AA-501, AA-502, dan AA-503</b><span>Bandingkan tiga filter gantung ultra tipis.</span></a>
-    <a class="gcard" href="/panduan/pompa-aerator-atau-filter"><span class="k">Dasar</span><b>Butuh pompa, aerator, atau filter?</b><span>Fungsi masing-masing alat dan kapan dipakai.</span></a>
+    ${ARTS.map(a=>`<a class="gcard" href="/panduan/${encodeURIComponent(a.slug)}"><span class="k">${esc(a.kicker)}</span><b>${esc(a.cardTitle)}</b><span>${esc(a.teaser)}</span></a>`).join('\n    ')}
   </div>`;
 }
 function afterHome(){const feat=FEATURED.map(bySlug);wireShop([...feat,...P.filter(p=>!FEATURED.includes(p.slug))],8);}
@@ -181,7 +181,7 @@ function vProduct(slug){
   const p=bySlug(slug);if(!p)return vNotFound();
   setMeta(p.title+' | Sakkai Pro Official',productDesc(p));
   const rel=P.filter(x=>x.c===p.c&&x!==p).slice(0,4);
-  return `<div class="crumb"><a href="/">Beranda</a> / <a href="/kategori/${p.c}">${CATS[p.c].name}</a> / ${esc(p.m)}</div>
+  return `<div class="crumb"><a href="/">Beranda</a> / <a href="/kategori/${p.c}">${catName(p)}</a> / ${esc(p.m)}</div>
   <div class="pdp">
     <div><div class="gal">${pic(p)}</div></div>
     <div>
@@ -203,7 +203,7 @@ function vProduct(slug){
   </div>
   <div class="two" style="margin-top:30px">
     <div><h2 class="sec" style="margin-top:0">Spesifikasi</h2>
-      <table class="spec"><tr><th>Merek</th><td>Sakkai Pro</td></tr><tr><th>Kode model</th><td>${esc(p.m)}</td></tr><tr><th>Kategori</th><td>${CATS[p.c].name} · ${esc(p.sub)}</td></tr><tr><th>Berat paket</th><td>${Math.round(p.w*1000)} g</td></tr>${p.spec?`<tr><th>Detail</th><td class="pre">${esc(p.spec)}</td></tr>`:''}</table>
+      <table class="spec"><tr><th>Merek</th><td>Sakkai Pro</td></tr><tr><th>Kode model</th><td>${esc(p.m)}</td></tr><tr><th>Kategori</th><td>${catName(p)} · ${esc(p.sub)}</td></tr><tr><th>Berat paket</th><td>${Math.round(p.w*1000)} g</td></tr>${p.spec?`<tr><th>Detail</th><td class="pre">${esc(p.spec)}</td></tr>`:''}</table>
     </div>
     <div class="faq"><h2 class="sec" style="margin-top:0">Pertanyaan umum</h2>
       <details open><summary>Apakah ${esc(p.m)} ini produk original?</summary><p>Ya. Produk dijual langsung oleh Sakkai Pro melalui toko resmi ini.</p></details>
@@ -382,35 +382,8 @@ function waModal(model){
 }
 document.addEventListener('click',e=>{const w=e.target.closest('[data-wa]');if(w){e.preventDefault();waModal(w.dataset.wa||'')}});
 
-const GUIDES={
- 'filter-akuarium-60-cm':()=>{guideMeta('filter-akuarium-60-cm');
-  return `<article class="article"><div class="crumb"><a href="/">Beranda</a> / <a href="/kategori/filter">Filter</a> / Panduan</div>
-  <h1 class="pg-h1">Filter akuarium 60 cm pakai apa?</h1>
-  <div class="answer"><b>Jawaban singkat:</b> hitung dulu volume air. Akuarium 60 × 30 × 30 cm berisi sekitar <b>54 liter</b> sebelum dikurangi pasir, batu, dan dekorasi. Pilih filter yang kapasitasnya sesuai volume itu menurut spesifikasi pabrik. Untuk akuarium ukuran ini biasanya dipakai filter gantung, filter internal, atau canister kecil.</div>
-  <h2>1. Hitung volume air</h2><p>Rumusnya: panjang × lebar × tinggi air (cm) ÷ 1.000 = liter. Pakai tinggi <i>air</i>, bukan tinggi kaca.</p>
-  <table class="cmp"><tr><th>Ukuran akuarium</th><th>Tinggi air</th><th>Perkiraan volume</th></tr><tr><td>60 × 30 × 36 cm</td><td>30 cm</td><td>±54 liter</td></tr><tr><td>60 × 35 × 40 cm</td><td>35 cm</td><td>±73 liter</td></tr><tr><td>60 × 40 × 45 cm</td><td>40 cm</td><td>±96 liter</td></tr></table>
-  <h2>2. Pilih jenis filter</h2>
-  <ul><li><b>Filter gantung (hang on).</b> Dipasang di bibir kaca, praktis dan tidak makan tempat di dalam akuarium. Lihat <a href="/produk/AA-501">AA-501</a>, <a href="/produk/AA-502">AA-502</a>, <a href="/produk/AA-503">AA-503</a>.</li>
-  <li><b>Filter internal.</b> Diletakkan di dalam air, cocok untuk akuarium kecil sampai sedang. Lihat <a href="/produk/FG-800L">FG-800L</a>, <a href="/produk/ECO-1200L">ECO-1200L</a>.</li>
-  <li><b>Filter canister (eksternal).</b> Ruang media lebih besar dan selang bisa disembunyikan, sering dipilih untuk aquascape. Lihat <a href="/produk/EF-400">EF-400</a>, <a href="/produk/EF-500">EF-500</a>.</li>
-  <li><b>Sponge filter.</b> Lembut untuk burayak dan udang, butuh aerator. Lihat <a href="/produk/AA-1330">AA-1330</a>.</li></ul>
-  <h2>3. Masih ragu?</h2><p>Tanyakan ke <a href="/" data-chat>Asisten Sakkai Pro</a>. Asisten akan menanyakan ukuran akuarium Anda dan menyarankan model yang tersedia.</p>
-</article>`},
- 'perbedaan-aa501-aa502-aa503':()=>{guideMeta('perbedaan-aa501-aa502-aa503');
-  const ms=['AA-501','AA-502','AA-503'].map(bySlug);
-  return `<article class="article" style="max-width:none"><div class="crumb"><a href="/">Beranda</a> / <a href="/kategori/filter">Filter</a> / Perbandingan</div>
-  <h1 class="pg-h1">Perbedaan Sakkai Pro AA-501, AA-502, dan AA-503</h1>
-  <p class="lead">Ketiganya filter gantung ultra tipis. Perbedaannya ada di debit air, daya, ukuran, dan kapasitas akuarium yang didukung.</p>
-  <div style="overflow-x:auto"><table class="cmp"><tr><th></th>${ms.map(p=>`<th><a href="/produk/${p.slug}">${imgOf(p)?`<img src="${imgOf(p)}" alt="${p.m}">`:''}<div style="margin-top:6px">${p.m}</div></a></th>`).join('')}</tr>
-${['Detail','Harga'].map(r=>`<tr><th>${r}</th>${ms.map(p=>`<td>${r==='Harga'?fmt(p.sim):esc(p.spec||'—')}</td>`).join('')}</tr>`).join('')}</table></div></article>`},
- 'pompa-aerator-atau-filter':()=>{guideMeta('pompa-aerator-atau-filter');
-  return `<article class="article"><div class="crumb"><a href="/">Beranda</a> / Panduan</div><h1 class="pg-h1">Butuh pompa, aerator, atau filter?</h1>
-  <div class="answer"><b>Jawaban singkat:</b> <b>filter</b> membersihkan air, <b>pompa air</b> menggerakkan air (sirkulasi, air mancur, sump, kolam), dan <b>aerator</b> menambah oksigen lewat gelembung udara. Banyak akuarium memakai filter dan aerator sekaligus.</div>
-  <h2>Pompa air celup &amp; power head</h2><p>Dipakai untuk mengalirkan air ke filter atas, sump, air mancur, kolam, atau hidroponik. Pilih berdasarkan debit dan tinggi angkat. <a href="/kategori/pompa">Lihat pompa</a></p>
-  <h2>Aerator</h2><p>Memompa udara lewat selang dan batu aerasi. Berguna untuk ikan yang butuh banyak oksigen, sponge filter, atau sebagai cadangan. Model AC/DC tetap bisa menyala dengan baterai saat listrik padam. <a href="/kategori/aerator">Lihat aerator</a></p>
-  <h2>Filter</h2><p>Menyaring kotoran dan menjadi rumah bakteri baik yang mengurai racun dari sisa pakan dan kotoran ikan. <a href="/kategori/filter">Lihat filter</a> · <a href="/panduan/filter-akuarium-60-cm">Panduan filter 60 cm</a></p>
-</article>`},
-};
+/* Articles come from the database (admin Konten); markup.js turns their text into the page. */
+function vArticle(a){setMeta(a.metaTitle+' | Sakkai Pro',a.desc);return article(a,CATS,P)}
 function vNotFound(){setMeta('Halaman tidak ditemukan | Sakkai Pro');return `<div class="empty" style="margin-top:30px">Halaman tidak ditemukan. <a href="/" style="color:var(--g800);text-decoration:underline">Kembali ke beranda</a></div>`}
 
 
@@ -427,10 +400,10 @@ const skSum=()=>`<div class="sum">${skT(40)}${skT(100)}${skT(100)}${skT(70)}${sk
 const skMbar=wa=>`<div class="mbar sk-mbar">${wa?sk('','width:46px;flex:none'):`<div class="grow">${skT(55,'sk-xs')}${skT(75)}</div>`}${sk('',wa?'flex:1':'width:150px;flex:none')}</div>`;
 const skArticle=()=>sk('sk-crumb')+sk('sk-h1','width:62%')+sk('sk-answer')+[96,88,92,70].map(w=>skT(w)).join('')+sk('sk-sec')+[94,86,90,60].map(w=>skT(w)).join('');
 const skMissing=()=>`<div class="sk-box" style="margin-top:30px;height:64px"></div>`;
-const SKEL_TALL=['','semua','kategori','cari','produk','panduan','checkout','pesanan','cek-pesanan'];
+const SKEL_TALL=['','semua','kategori','cari','produk','panduan','checkout','cek-pesanan'];
 function skeletonFor(pr){
   const n=cartLines().length;
-  if((pr[0]==='produk'&&!bySlug(pr[1]))||(pr[0]==='kategori'&&!CATS[pr[1]])||(pr[0]==='panduan'&&!GUIDES[pr[1]])||(pr[0]==='info'&&!INFO[pr[1]])||(pr[0]==='pesanan'&&!orders[pr[1]]))return skMissing();
+  if((pr[0]==='produk'&&!bySlug(pr[1]))||(pr[0]==='kategori'&&!Object.hasOwn(CATS,pr[1]??''))||(pr[0]==='panduan'&&!Object.hasOwn(ART,pr[1]??''))||(pr[0]==='info'&&!Object.hasOwn(INFO_TITLES,pr[1]??'')))return skMissing();
   switch(pr[0]){
     case undefined:return `<div class="sk sk-hero dk">${sk('a dk2')}${sk('b dk2')}${sk('c dk2')}${sk('d dk2')}</div>${sk('sk-sec')}<div class="sk-chiprow">${Array.from({length:5},()=>sk()).join('')}</div>${sk('sk-sec')}${skShop(8)}`;
     case 'semua':case 'kategori':return skHead(true)+sk('sk-t','width:90px;margin:14px 0 16px')+skShop(8);
@@ -442,9 +415,8 @@ function skeletonFor(pr){
     case 'checkout':
       if(!n)return skHead()+skT(52);
       return skHead()+`<div class="co"><div>${skBox(2)}${skBox(2)}${skBox(1)}</div>${skSum()}</div>`+skMbar();
-    case 'pesanan':return sk('sk-crumb')+sk('sk-status')+`<div class="co"><div>${skBox(2)}</div>${skSum()}</div>`;
     case 'cek-pesanan':return skHead(true)+`<div class="co"><div>${skBox(1)}${skBox(1)}</div>${skSum()}</div>`;
-    case 'panduan':return `<div class="article"${pr[1]==='perbedaan-aa501-aa502-aa503'?' style="max-width:none"':''}>${skArticle()}</div>`;
+    case 'panduan':return `<div class="article"${ART[pr[1]]?.wide?' style="max-width:none"':''}>${skArticle()}</div>`;
     case 'info':return skHead(true)+[92,84,60].map(w=>skT(w)).join('');
     case 'akun':return skHead()+`<div class="co"><div class="sk-box">${sk('hd')}${sk('','height:40px;margin-bottom:12px')}${sk('','height:40px')}${sk('sk-btn','width:90px')}</div><div class="sk-box">${sk('hd')}${skT(60)}</div></div>`;
     default:return skMissing();
@@ -453,6 +425,8 @@ function skeletonFor(pr){
 let routeTimer=0;
 /* router */
 function route(instant){
+  const old=location.pathname.match(/^\/pesanan\/(SP-[A-F0-9]+)\/?$/);
+  if(old)history.replaceState(null,'','/cek-pesanan?id='+old[1]);
   const qs=new URLSearchParams(location.search);const pr=location.pathname.split('/').filter(Boolean).map(x=>{try{return decodeURIComponent(x)}catch(e){return x}});
   const app=$('#app');let html,after;
   clearTimeout(routeTimer);
@@ -461,7 +435,7 @@ function route(instant){
     const tall=SKEL_TALL.includes(pr[0]||'')||(pr[0]==='keranjang'&&cartLines().length);
     app.innerHTML=`<div class="skel${tall?' tall':''}" aria-hidden="true">${skeletonFor(pr)}</div>`;app.setAttribute('aria-busy','true');
     window.scrollTo(0,0);setRouteState();
-    if(['checkout','keranjang','pesanan'].includes(pr[0])&&$('#chat').classList.contains('on'))$('#chatClose').click();
+    if(['checkout','keranjang'].includes(pr[0])&&$('#chat').classList.contains('on'))$('#chatClose').click();
     routeTimer=setTimeout(()=>route(true),SKEL_MS);return;
   }
   app.removeAttribute('aria-busy');
@@ -475,7 +449,7 @@ function route(instant){
     case 'checkout':html=vCheckout();after=afterCheckout;break;
     case 'admin':html='<div id="panel"></div>';after=()=>panel(ctx(),pr[1]);break;
     case 'cek-pesanan':html=vTrack(qs);after=afterTrack;break;
-    case 'panduan':html=Object.hasOwn(GUIDES,pr[1])?GUIDES[pr[1]]():vNotFound();break;
+    case 'panduan':html=Object.hasOwn(ART,pr[1]??'')?vArticle(ART[pr[1]]):vNotFound();break;
     case 'info':html=vInfo(pr[1]);break;
     case 'akun':html=vAccount();after=afterAccount;break;
     default:html=vNotFound();

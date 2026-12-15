@@ -9,7 +9,9 @@ import {randomUUID} from 'node:crypto'
 import * as totp from '../totp.js'
 import {page} from '../seo.js'
 
-const products=JSON.parse(readFileSync(new URL('../seed.json',import.meta.url))).products
+const seed=JSON.parse(readFileSync(new URL('../seed.json',import.meta.url)))
+const products=seed.products
+const data={products,cats:Object.fromEntries(seed.categories.map(c=>[c.key,c])),articles:seed.articles}
 
 test('TOTP codes match RFC 6238 and work only once',()=>{
  const secret=totp.base32(Buffer.from('12345678901234567890'))
@@ -22,11 +24,11 @@ test('TOTP codes match RFC 6238 and work only once',()=>{
 })
 
 test('Page table: real pages, private pages and missing pages',()=>{
- assert.equal(page('/',products).status,200)
- assert.equal(page('/produk/AA-501',products).index,true)
- assert.equal(page('/kategori/pompa',products).status,200)
- assert.equal(page('/keranjang',products).index,false)
- for(const p of ['/produk/nope','/kategori/x','/zzz','/produk/AA-501/x','/panduan/x'])assert.equal(page(p,products).status,404,p)
+ assert.equal(page('/',data).status,200)
+ assert.equal(page('/produk/AA-501',data).index,true)
+ assert.equal(page('/kategori/pompa',data).status,200)
+ assert.equal(page('/keranjang',data).index,false)
+ for(const p of ['/produk/nope','/kategori/x','/zzz','/produk/AA-501/x','/panduan/x'])assert.equal(page(p,data).status,404,p)
 })
 
 test('Server sends crawlable pages, sitemap, robots and admin 2FA',async t=>{

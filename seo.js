@@ -1,7 +1,8 @@
 // Search engine support: every page gets its own address, title, description,
 // canonical link, social preview tags and, for products, Google product data (JSON-LD).
 // The page also carries readable content before store.js runs, for crawlers that do not run scripts.
-import {CATS,ALL,HOME,GUIDE_META,INFO_TITLES,productDesc} from './public/catalog.js'
+import {ALL,HOME,INFO_TITLES,productDesc} from './public/catalog.js'
+import {article} from './public/markup.js'
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const fmt=n=>'Rp'+Math.round(n).toLocaleString('id-ID')
@@ -28,17 +29,20 @@ const crumb=(...parts)=>`<div class="crumb"><a href="/">Beranda</a> / ${parts.jo
 function breadcrumbLd(base,items){
  return {'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:items.map(([name,path],i)=>({'@type':'ListItem',position:i+1,name,item:base+path}))}
 }
+const abs=(base,u)=>u.startsWith('/')?base+u:u
 function productLd(base,p){
+ const images=[p.photo,...(p.gallery||[])].filter(Boolean).map(u=>abs(base,u))
  return {'@context':'https://schema.org','@type':'Product',name:p.title,sku:p.sku,mpn:p.m,
-  brand:{'@type':'Brand',name:'Sakkai Pro'},category:p.sub,description:productDesc(p),
-  ...(p.photo?{image:[base+p.photo]}:{}),
+  brand:{'@type':'Brand',name:'Sakkai Pro'},category:p.sub,description:p.desc||productDesc(p),
+  ...(images.length?{image:images}:{}),...(p.gtin?{gtin:p.gtin}:{}),
   offers:{'@type':'Offer',url:base+link(p),priceCurrency:'IDR',price:String(Math.round(p.sim)),
    availability:'https://schema.org/'+(p.stock>0?'InStock':'OutOfStock'),itemCondition:'https://schema.org/NewCondition',
    seller:{'@type':'Organization',name:'Sakkai Pro'}}}
 }
 
 // Works out the page for a path: status, title, description, structured data and visible content.
-export function page(path,products){
+export function page(path,{products,cats,articles}){
+ const CATS=cats, guide=k=>articles.find(a=>a.slug===k)
  const pr=path.split('/').filter(Boolean).map(x=>{try{return decodeURIComponent(x)}catch{return x}})
  const out={status:200,title:HOME.title,desc:HOME.desc,ld:[],body:'',index:!PRIVATE.includes(pr[0]),image:null}
  const notFound=()=>Object.assign(out,{status:404,title:'Halaman tidak ditemukan | Sakkai Pro',desc:'',index:false,ld:[],body:'<div class="empty" style="margin-top:30px">Halaman tidak ditemukan. <a href="/">Kembali ke beranda</a></div>'})
@@ -58,17 +62,17 @@ export function page(path,products){
   case 'produk': {
    const p=pr.length===2&&products.find(x=>x.slug===pr[1])
    if(!p)return notFound()
-   const C=CATS[p.c]
+   const C=CATS[p.c]||{name:p.sub}
    Object.assign(out,{title:p.title+' | Sakkai Pro Official',desc:productDesc(p),image:p.photo,crumbs:[['Beranda','/'],[C.name,'/kategori/'+p.c],[p.m,link(p)]]})
    out.ld.push(p)
-   out.body=`${crumb(`<a href="/kategori/${p.c}">${esc(C.name)}</a>`,esc(p.m))}<div class="pdp"><div><div class="gal">${p.photo?`<img src="${esc(p.photo)}" alt="${esc(p.title)}">`:''}</div></div><div><h1>${esc(p.title)}</h1><div class="price">${fmt(p.sim)}</div><div class="stock">${p.stock>0?'Stok: '+p.stock:'Stok habis'}</div><p>Kode model ${esc(p.m)} · SKU ${esc(p.sku)}</p>${p.spec?`<p class="pre">${esc(p.spec)}</p>`:''}</div></div>${grid(products.filter(x=>x.c===p.c&&x!==p).slice(0,4))}`
+   out.body=`${crumb(`<a href="/kategori/${p.c}">${esc(C.name)}</a>`,esc(p.m))}<div class="pdp"><div><div class="gal">${p.photo?`<img src="${esc(p.photo)}" alt="${esc(p.title)}">`:''}</div></div><div><h1>${esc(p.title)}</h1><div class="price">${fmt(p.sim)}</div><div class="stock">${p.stock>0?'Stok: '+p.stock:'Stok habis'}</div><p>Kode model ${esc(p.m)} · SKU ${esc(p.sku)}</p>${p.desc?`<p>${esc(p.desc)}</p>`:''}${p.spec?`<p class="pre">${esc(p.spec)}</p>`:''}</div></div>${grid(products.filter(x=>x.c===p.c&&x!==p).slice(0,4))}`
    break
   }
   case 'panduan': {
-   const g=pr.length===2&&Object.hasOwn(GUIDE_META,pr[1])&&GUIDE_META[pr[1]]
+   const g=pr.length===2&&guide(pr[1])
    if(!g)return notFound()
-   Object.assign(out,{title:g.title+' | Sakkai Pro',desc:g.desc,crumbs:[['Beranda','/'],['Panduan',path]]})
-   out.body=`${crumb('Panduan')}<article class="article"><h1 class="pg-h1">${esc(g.title)}</h1><p class="lead">${esc(g.desc)}</p></article>`
+   Object.assign(out,{title:g.metaTitle+' | Sakkai Pro',desc:g.desc,crumbs:[['Beranda','/'],...(g.cat&&CATS[g.cat]?[[CATS[g.cat].name,'/kategori/'+g.cat]]:[]),[g.crumb||'Panduan',path]]})
+   out.body=article(g,CATS,products)
    out.ld.push({'@context':'https://schema.org','@type':'Article',headline:g.title,description:g.desc,author:{'@type':'Organization',name:'Sakkai Pro'}})
    break
   }
@@ -113,8 +117,8 @@ export function render(template,info,base,path){
   .replace('<main id="app" class="wrap"></main>',()=>`<main id="app" class="wrap">${info.body}</main>`)
 }
 
-export function sitemap(base,products){
- const paths=['/','/semua',...Object.keys(CATS).map(k=>'/kategori/'+k),...products.map(link),...Object.keys(GUIDE_META).map(k=>'/panduan/'+k),...Object.keys(INFO_TITLES).map(k=>'/info/'+k)]
+export function sitemap(base,{products,cats,articles}){
+ const paths=['/','/semua',...Object.keys(cats).map(k=>'/kategori/'+k),...products.map(link),...articles.map(a=>'/panduan/'+a.slug),...Object.keys(INFO_TITLES).map(k=>'/info/'+k)]
  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map(p=>`<url><loc>${esc(base+p)}</loc></url>`).join('\n')}\n</urlset>\n`
 }
 
