@@ -39,8 +39,18 @@ Run a single Node process with persistent writable storage. Serve the app at the
 | DATA_DIR | data inside the app folder |
 | ADMIN_PASSWORD | Random on first start or reset. For hosting, supply a private 12–128 character value through your host's secret settings before initial startup. |
 | SECURE_COOKIE | 0 for local HTTP |
+| STORE_URL | Public https address of the shop, used for payment return links, canonical links and the sitemap. |
+| INDEXING | 0. Every page carries noindex and robots.txt blocks crawlers. Set 1 only on the real shop. |
 
 The first start imports seed.json once. Later changes are stored in data/shop.sqlite. Back up the whole data directory with the server stopped, including integrations.key. Store the backup privately. Losing the key prevents recovery of saved integration profiles. To restore, stop the server and put the backed-up directory in place. Keep backups private. Orders contain customer contact details and addresses. Use the same DATA_DIR for password resets.
+
+## Search engines (SEO)
+
+Every page has its own address: `/produk/AA-501`, `/kategori/filter`, `/panduan/...`, `/info/...`. Old `#/` links still work and are moved to the new address. The server sends each page with its own title, description, canonical link, social preview tags and readable content, and product pages carry Google product data (JSON-LD: price in IDR, stock, SKU, brand) and breadcrumbs. `/sitemap.xml` lists the public pages and `/robots.txt` keeps cart, checkout, account, order and admin pages out. Category and guide titles live in `public/catalog.js`, shared by the browser and the server.
+
+## Admin two-step sign-in (2FA)
+
+Stop the server, run `npm run admin-2fa` with the same DATA_DIR, and add the printed key to an authenticator app (Google Authenticator, Authy, 1Password). From then on the admin sign-in asks for the 6-digit code; each code works once. `npm run admin-2fa-off` turns it off. Both sign the admin out.
 
 ## Source
 

@@ -15,7 +15,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  root.innerHTML=`<div class="row"><h1 class="pg-h1">Kelola toko</h1><button id="logout" class="btn out">Keluar</button></div>
  <div class="metrics">${Object.entries(metrics).map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>
  <div class="links"><b>${services.live?'Produksi':'Sandbox'}</b><span>${services.mid?'Midtrans':'Transfer manual'}</span><span>${services.bite?'Biteship':'Tarif manual'}</span><span>${services.gmail?'Gmail · '+mail+' dalam antrean':'Email nonaktif'}</span></div>
- <div class="tabs">${Object.entries(tabs).map(([k,v])=>`<a class="${k===tab?'current':''}" href="#/admin/${k}">${v}</a>`).join('')}</div><div id="workspace"></div>`
+ <div class="tabs">${Object.entries(tabs).map(([k,v])=>`<a class="${k===tab?'current':''}" href="/admin/${k}">${v}</a>`).join('')}</div><div id="workspace"></div>`
  find('#logout').onclick=logout
  const work=find('#workspace')
  if(tab==='integrations'){await integrations(work,api,esc);return}
@@ -44,7 +44,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  ${area('cities','Kota dan zona (satu per baris, misalnya Jakarta=1)',Object.entries(shop.cities).map(x=>x.join('=')).join('\n'))}
  <p class="wide">Tarif per kg untuk zona 1 sampai 4. Isi 0 untuk menonaktifkan layanan di zona tersebut.</p>
  ${shop.couriers.map((c,i)=>`<div><b>${esc(c.n)}</b><div class="rates">${[1,2,3,4].map(z=>field('r'+i+z,'Zona '+z,c.r[z],'type="number" min="0" required')).join('')}</div></div>`).join('')}
- <p class="wide">Atur profil Sandbox dan Produksi di <a href="#/admin/integrations"><u>Integrasi</u></a>. Centang di bawah untuk menggunakan profil Produksi.</p>
+ <p class="wide">Atur profil Sandbox dan Produksi di <a href="/admin/integrations"><u>Integrasi</u></a>. Centang di bawah untuk menggunakan profil Produksi.</p>
  <label class="wide notice"><input type="checkbox" name="live" ${shop.live?'checked':''}> Terima pesanan asli. Saya sudah memeriksa stok, harga, foto, berat, tarif, dan rekening.</label>${save}</form>`
  submit(async d=>{
  const cities={}

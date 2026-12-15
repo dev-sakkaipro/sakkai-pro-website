@@ -1,5 +1,7 @@
 import {addressOK} from './providers.js'
 import {setupProfiles} from './integrations.js'
+import {page,render,sitemap,robots,siteUrl,indexing} from './seo.js'
+import * as totp from './totp.js'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto'
@@ -44,7 +46,17 @@ if(!one("select email from users where email='admin'")||process.argv[2]==='reset
  account('admin',pass)
  if(!process.env.ADMIN_PASSWORD)console.log('Admin password (save now):',pass)
 }
-if(process.argv[2]==='reset')process.exit()
+if(process.argv[2]==='2fa'){
+ // Turns on two-step sign-in for the admin. Scan the link or type the key into an authenticator app.
+ const secret=totp.newSecret()
+ put('totp',{secret,last:-1})
+ run("delete from sessions where email='admin'")
+ console.log('Admin 2FA aktif. Masukkan kunci ini ke Google Authenticator / Authy (simpan juga di tempat aman):')
+ console.log('Kunci:',secret)
+ console.log('Link :',totp.uri(secret))
+}
+if(process.argv[2]==='2fa-off'){run("delete from docs where kind='totp'");run("delete from sessions where email='admin'");console.log('Admin 2FA dimatikan.')}
+if(['reset','2fa','2fa-off'].includes(process.argv[2]))process.exit()
 function check(ok,msg='Data tidak valid.',status=400){if(!ok)throw Object.assign(Error(msg),{status})}
 function str(v,max=150,min=1){check(typeof v==='string'&&v.trim().length>=min&&v.length<=max);return v.trim()}
 function num(v,max=1000000000,min=0){check(Number.isInteger(v)&&v>=min&&v<=max);return v}
@@ -268,6 +280,13 @@ async function api(path,b,req,res){
  const u=one('select * from users where email=?',id)
  if(path==='/api/register'){check(!u,'Email sudah terdaftar.');account(id,pass)}
  else check(u&&timingSafeEqual(scryptSync(pass,u.salt,64),u.hash),'Akun atau kata sandi salah.',401)
+ const second=id==='admin'&&get('totp')
+ if(second){
+  limit('admin-2fa',10)
+  const step=totp.check(second.secret,b.code,second.last)
+  check(step!==null,'Kode 2FA salah atau sudah dipakai. Ambil kode baru dari aplikasi Authenticator.',401)
+  put('totp',{...second,last:step})
+ }
  const token=random(),age=id==='admin'?28800:604800
  run('delete from sessions where id=?',sid)
  run('insert into sessions values(?,?,?)',digest(token),id,Date.now()+age*1000);cookie(token,age)
@@ -351,11 +370,20 @@ createServer(async(req,res)=>{
  }
  return res.end(JSON.stringify(await api(path,b,req,res)))
  }
- if(path==='/admin'||path==='/admin/'){res.writeHead(302,{location:'/#/admin'});return res.end()}
- if(path==='/')path='/index.html'
- const mime={'/index.html':'text/html; charset=utf-8','/store.js':'text/javascript','/admin.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
- check(mime,'Tidak ditemukan.',404)
- res.setHeader('Content-Type',mime);res.end(readFileSync('public'+path))
+ check(req.method==='GET'||req.method==='HEAD','Metode tidak didukung.',405)
+ if(!indexing())res.setHeader('X-Robots-Tag','noindex, nofollow')
+ const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
+ if(mime){res.setHeader('Content-Type',mime);return res.end(readFileSync('public'+path))}
+ const base=siteUrl(req)
+ if(path==='/robots.txt'){res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(robots(base))}
+ const products=all("select body from docs where kind='product'")
+ if(path==='/sitemap.xml'){res.setHeader('Content-Type','application/xml; charset=utf-8');return res.end(sitemap(base,products))}
+ if(path==='/index.html'){res.writeHead(301,{location:'/'});return res.end()}
+ // Every other address is a page of the shop: send index.html with that page's title, description and content.
+ const info=page(path,products)
+ res.statusCode=info.status
+ res.setHeader('Content-Type','text/html; charset=utf-8')
+ res.end(render(readFileSync('public/index.html','utf8'),info,base,path))
  }catch(e){
  res.statusCode=e.status||((e instanceof SyntaxError||e instanceof TypeError)?400:500)
  if(res.statusCode===500)console.error(e)
