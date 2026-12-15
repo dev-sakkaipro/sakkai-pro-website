@@ -39,7 +39,9 @@ pages = ("<?php require '/wordpress/wp-load.php'; "
 "$map = array('shop' => array('Produk','produk'), 'cart' => array('Keranjang','keranjang'), 'checkout' => array('Checkout','checkout'), 'myaccount' => array('Akun Saya','akun-saya')); "
 "foreach ($map as $k => $v) { $id = wc_get_page_id($k); if ($id > 0) wp_update_post(array('ID' => $id, 'post_title' => $v[0], 'post_name' => $v[1])); } "
 "$rp = wc_get_page_id('refund_returns'); if ($rp > 0) wp_update_post(array('ID' => $rp, 'post_status' => 'draft')); "
-"update_option('show_on_front', 'page'); update_option('page_on_front', wc_get_page_id('shop')); flush_rewrite_rules();")
+"update_option('show_on_front', 'page'); update_option('page_on_front', wc_get_page_id('shop')); "
+"foreach (array('checkout' => '[woocommerce_checkout]', 'cart' => '[woocommerce_cart]') as $k => $sc) { $id = wc_get_page_id($k); if ($id > 0) wp_update_post(array('ID' => $id, 'post_content' => '<!-- wp:shortcode -->' . $sc . '<!-- /wp:shortcode -->')); } "
+"flush_rewrite_rules();")
 
 home = ("<?php require '/wordpress/wp-load.php'; "
 "$cats = array(); foreach (array('Pompa','Filter','Lampu','Aerator','Media Filter') as $n) { $t = get_term_by('name', $n, 'product_cat'); if ($t) $cats[] = '<a class=\"sk-cat\" href=\"' . esc_url(get_term_link($t)) . '\"><span>' . esc_html($n) . '</span></a>'; } "
