@@ -1,5 +1,6 @@
 /* Admin: product form with photo upload, categories and articles (Konten). */
 import {article,staticPage} from './markup.js'
+import {readSheet,parseText,records,writeXlsx} from './sheet.js'
 
 const STATUS={tampil:'Tampil',sembunyi:'Disembunyikan',arsip:'Arsip'}
 const DIALOG='<dialog><div class="row"><strong id="heading"></strong><button class="close" aria-label="Tutup">×</button></div><div id="detail"></div></dialog>'
@@ -74,6 +75,8 @@ export function productForm(detail,p,{api,esc,CATS}){
  ${field('stock','Stok tersedia',p.stock??0,'required type="number" min="0"')}
  ${field('grams','Berat (gram)',Math.round(p.w*1000)||'','required type="number" min="1"')}
  ${select('status','Status di toko',STATUS,p.status||'tampil')}
+ <label class="wide check"><input type="checkbox" name="verified" ${p.verified?'checked':''}> Harga, stok, dan berat paket sudah dicek dengan owner${p.verifiedAt?' ('+esc(p.verifiedAt)+')':''}</label>
+ ${p.source?`<p class="wide muted">Sumber data: ${esc(p.source)}</p>`:''}
  <h3 class="wide">Foto</h3>
  <div class="wide photo-main"><img id="mainPreview" alt="" ${p.photo?`src="${esc(p.photo)}"`:'hidden'}>
   <div>${field('photo','Foto utama',p.photo,'placeholder="Unggah foto atau tempel URL https://"')}
@@ -122,11 +125,11 @@ export function productForm(detail,p,{api,esc,CATS}){
   const dims=[v.dl,v.dw,v.dh].some(x=>x)?{l:+v.dl,w:+v.dw,h:+v.dh}:null
   if(dims&&![dims.l,dims.w,dims.h].every(n=>Number.isInteger(n)&&n>0))throw Error('Isi ketiga ukuran paket, atau kosongkan semuanya.')
   return api('product',{slug:v.slug,card:v.card,c:v.c,sub:v.sub,sim:+v.sim,stock:+v.stock,grams:+v.grams,photo:v.photo.trim(),spec:v.spec,
-   status:v.status,short:v.short,desc:v.desc,warranty:v.warranty,gtin:v.gtin.trim(),gallery,specs:parseSpecs(v.specs),box:lines(v.box),
+   status:v.status,verified:!!v.verified,short:v.short,desc:v.desc,warranty:v.warranty,gtin:v.gtin.trim(),gallery,specs:parseSpecs(v.specs),box:lines(v.box),
    faq:parseFaq(v.faq),dims,market:{tokopedia:v.tokopedia.trim(),shopee:v.shopee.trim(),tiktok:v.tiktok.trim()},version:p.version||0})
  })
 }
-export const productBadge=p=>p.status&&p.status!=='tampil'?`<small>${STATUS[p.status]}</small>`:''
+export const productBadge=p=>(p.status&&p.status!=='tampil'?`<small>${STATUS[p.status]}</small>`:'')+(p.verified?'':'<small class="unchecked">Belum dicek owner</small>')
 export const productStatuses=STATUS
 
 export function categoriesTab(work,{api,esc,P,categories}){
@@ -168,7 +171,7 @@ const FORMAT=`## Judul bagian
 export function contentTab(work,{api,esc,P,CATS,articles,pages,stores={}}){
  const {field,area,select}=helpers(esc)
  work.innerHTML=`<h3>Halaman toko</h3><p class="muted">Teks dalam [kurung siku] adalah bagian yang masih harus diisi sebelum toko dibuka.</p>
- <div id="pages">${pages.map(p=>`<button class="record page"><span><b>${esc(p.title)}</b><small>${esc(p.path)}</small></span><span>${/\[[^\]]+\]/.test(p.body.replace(/\[\[[^\]]*\]\]|\[[^\]]+\]\([^)]*\)/g,''))?'Perlu dilengkapi':'Lengkap'}</span><span></span><strong>Edit ›</strong></button>`).join('')}</div>
+ <div id="pages">${pages.map(p=>`<button class="record page"><span><b>${esc(p.title)}</b><small>${esc(p.path)}</small></span><span>${needsFilling(p.body)?'Perlu dilengkapi':'Lengkap'}</span><span></span><strong>Edit ›</strong></button>`).join('')}</div>
  <div class="row" style="margin-top:28px"><h3 style="margin:0">Artikel panduan</h3><button class="btn pri" id="add">Tulis artikel</button></div>
  <div id="list">${articles.map(a=>`<button class="record article-row"><span><b>${esc(a.title)}</b><small>/panduan/${esc(a.slug)}</small></span><span>${esc(a.kicker)}</span><span>${a.status==='tampil'?'Tampil':'Disembunyikan'}</span><strong>Edit ›</strong></button>`).join('')}</div>${DIALOG}`
  const dialog=work.querySelector('dialog'),detail=work.querySelector('#detail')
@@ -217,4 +220,178 @@ export function contentTab(work,{api,esc,P,CATS,articles,pages,stores={}}){
  work.querySelectorAll('.record.page').forEach((b,i)=>b.onclick=()=>editPage(pages[i]))
  work.querySelectorAll('.record.article-row').forEach((b,i)=>b.onclick=()=>edit(articles[i]))
  work.querySelector('#add').onclick=()=>edit()
+}
+
+// Words in square brackets, such as [nama perusahaan], that are not links or comparison tables.
+export const needsFilling=body=>/\[[^\]]+\]/.test(String(body).replace(/\[\[[^\]]*\]\]|\[[^\]]+\]\([^)]*\)/g,''))
+
+/* Produk → Impor data. The browser reads the file; the server shows what would change and saves
+   only the rows the admin ticks. */
+const IMPORT_KEYS=['sku','kodemodel','namaprodukdiwebsite','hargajualrp','stok','beratpaketkg','panjangpaketcm','lebarpaketcm','tinggipaketcm','garansi','dayaw','debitljam','tinggiangkatheadm','outputudaralmenit','kapasitasakuariumlitercm','ukuranproduk','isikemasan','sumberverifikasispek','hargapasarminrp','hargapasarmedianrp','hargapasarmaksrp','ketersediaan','konflikdata','fiturlain','tingkatkeyakinan']
+export function importForm(detail,{api,esc}){
+ detail.innerHTML=`<form id="importer" class="fields">
+ <p>Ambil data produk dari sheet. Kolom dikenali dari judulnya (SKU, Kode model, HARGA JUAL (Rp), STOK, BERAT PAKET (kg), dan seterusnya), jadi urutannya bebas. Belum ada yang disimpan sampai Anda menekan <b>Simpan baris yang dicentang</b>.</p>
+ <fieldset class="choice"><legend>Sumber data</legend>
+  <label><input type="radio" name="mode" value="owner" checked> <span><b>Sheet dari owner</b> (data resmi). Baris yang berisi harga, stok, dan berat paket menandai produknya "dicek owner".</span></label>
+  <label><input type="radio" name="mode" value="riset"> <span><b>Hasil riset Deep Research</b> (belum resmi). Hanya spesifikasi, isi kemasan, berat dan ukuran paket, serta garansi. Harga dan stok tidak diubah, dan produk yang sudah dicek owner dilewati.</span></label>
+ </fieldset>
+ <label>File Excel (.xlsx), CSV, atau laporan Deep Research (.md)<input type="file" id="sheetFile" accept=".xlsx,.csv,.tsv,.txt,.md"></label>
+ <label>Atau tempel tabel yang disalin dari Excel atau Google Sheets, termasuk baris judulnya<textarea id="pasted" rows="4"></textarea></label>
+ <div><button class="btn pri" id="check">Periksa</button> <output class="result"></output></div>
+ </form><div id="preview"></div>`
+ const q=s=>detail.querySelector(s)
+ let rows=[],mode='owner'
+ q('#importer').onsubmit=async e=>{
+  e.preventDefault()
+  const out=q('output.result')
+  out.textContent='Membaca…';q('#preview').innerHTML=''
+  try{
+   const file=q('#sheetFile').files[0],text=q('#pasted').value.trim()
+   if(!file&&!text)throw Error('Pilih file atau tempel tabel dulu.')
+   const read=file?await readSheet(file.name,new Uint8Array(await file.arrayBuffer())):records(parseText(text))
+   rows=read.map(r=>Object.fromEntries(IMPORT_KEYS.filter(k=>r[k]).map(k=>[k,r[k]])))
+   if(!rows.length)throw Error('Tidak ada baris produk di tabel ini.')
+   mode=new FormData(q('#importer')).get('mode')
+   const result=await api('import',{mode,rows})
+   out.textContent=''
+   draw(result.rows)
+  }catch(err){out.textContent=err.message}
+ }
+ function draw(plan){
+  const changed=plan.filter(r=>r.changes.length&&!r.error).length,bad=plan.filter(r=>r.error).length
+  q('#preview').innerHTML=`<p><b>${plan.length} baris terbaca.</b> ${changed} ada perubahan, ${bad} bermasalah. Baris yang dicentang akan disimpan.</p>
+  <div class="import-table"><table><thead><tr><th></th><th>Produk</th><th>Perubahan</th><th>Catatan</th></tr></thead><tbody>
+  ${plan.map(r=>`<tr class="${r.error?'bad':''}"><td><input type="checkbox" data-n="${r.n}" ${r.pick?'checked':''} ${r.error||!r.changes.length?'disabled':''} aria-label="Pakai baris ${r.n+1}"></td>
+  <td><b>${esc(r.title||r.ref||'Baris '+(r.n+1))}</b><small>${esc(r.ref)}</small></td>
+  <td>${r.changes.map(([label,from,to])=>`<div><b>${esc(label)}:</b> <s>${esc(from)}</s> → ${esc(to)}</div>`).join('')}</td>
+  <td>${r.error?`<b>${esc(r.error)}</b>`:''}${r.notes.map(x=>`<div>${esc(x)}</div>`).join('')}</td></tr>`).join('')}
+  </tbody></table></div>
+  <div class="row"><button class="btn pri" id="apply" type="button">Simpan baris yang dicentang</button><output class="applied"></output></div>`
+  q('#apply').onclick=async e=>{
+   const pick=[...detail.querySelectorAll('[data-n]:checked')].map(x=>+x.dataset.n),out=q('output.applied')
+   if(!pick.length){out.textContent='Belum ada baris yang dicentang.';return}
+   e.target.disabled=true
+   try{const r=await api('import',{mode,rows,pick,apply:true});out.textContent=r.saved+' produk disimpan. Memuat ulang…';setTimeout(()=>location.reload(),700)}
+   catch(err){out.textContent=err.message;e.target.disabled=false}
+  }
+ }
+}
+
+/* Produk → Unduh sheet: the products in the owner's sheet layout, so the owner can fill it in and
+   it can come back through Impor data. Official fields stay empty until the owner has checked them. */
+const SHEET_COLUMNS=['No','SKU','Kode model','Nama produk di website','Kategori','HARGA JUAL (Rp)','STOK','BERAT PAKET (kg)','PANJANG PAKET (cm)','LEBAR PAKET (cm)','TINGGI PAKET (cm)','GARANSI','DAYA (W)','DEBIT (L/jam)','TINGGI ANGKAT / HEAD (m)','OUTPUT UDARA (L/menit)','KAPASITAS AKUARIUM (liter / cm)','UKURAN PRODUK','ISI KEMASAN','SUMBER VERIFIKASI SPEK','Status data','Harga contoh di website (bukan harga resmi)']
+export function sheetRows(P,CATS){
+ const spec=(p,label)=>(p.specs||[]).find(x=>x.k.toLowerCase()===label.toLowerCase())?.v||''
+ const order=p=>CATS[p.c]?.order??99
+ return [SHEET_COLUMNS,...[...P].sort((a,b)=>order(a)-order(b)||a.slug.localeCompare(b.slug)).map((p,i)=>{
+  const ok=!!p.verified,d=p.dims||{}
+  return [i+1,p.sku,p.m,p.title,(CATS[p.c]?.name||p.c)+(p.sub&&p.sub!==CATS[p.c]?.name?' > '+p.sub:''),ok?p.sim:'',ok?p.stock:'',ok?p.w:'',d.l||'',d.w||'',d.h||'',p.warranty||'',
+   spec(p,'Daya'),spec(p,'Debit'),spec(p,'Tinggi angkat'),spec(p,'Output udara'),spec(p,'Kapasitas akuarium'),spec(p,'Ukuran produk'),(p.box||[]).join('; '),p.source||'',
+   ok?'Dicek owner'+(p.verifiedAt?' '+p.verifiedAt:''):'Belum dicek owner',ok?'':p.sim]
+ })]
+}
+export function downloadSheet(P,CATS){
+ const bytes=writeXlsx(sheetRows(P,CATS),{sheet:'Isi oleh owner',fill:[5,6,7,8,9,10,11,12,13,14,15,16,17,18,19],widths:[5,13,12,46,26,14,8,12,10,10,10,24,10,12,12,12,16,18,30,26,22,20]})
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
+ a.download='Produk_Sakkai_Pro_'+new Date().toISOString().slice(0,10)+'.xlsx'
+ document.body.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+
+/* Produk → Foto massal. A file name starts with the model code: AA-501.jpg is the main photo,
+   AA-501-2.jpg, AA-501-3.jpg and so on go to the gallery. AA501 and AA 501 work too. */
+const tokens=s=>String(s||'').toLowerCase().split(/[\s_-]+/).filter(Boolean)
+export function matchPhotos(files,P){
+ const spellings=[]
+ for(const p of P)for(const s of [p.m,p.slug,p.sku,String(p.sku||'').replace(/^sp-/i,'')]){
+  const rough=tokens(s),fine=rough.flatMap(t=>t.split(/(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/))
+  for(const parts of [rough,fine])if(parts.length)for(const j of ['-','_',' ',''])spellings.push([parts.join(j),p])
+ }
+ spellings.sort((a,b)=>b[0].length-a[0].length)
+ const groups=new Map(),unmatched=[]
+ for(const file of files){
+  const name=file.name.toLowerCase().replace(/\.[a-z0-9]+$/,'')
+  const hit=spellings.find(([s])=>name.startsWith(s)&&!/[a-z0-9]/.test(name[s.length]||''))
+  if(!hit){unmatched.push(file);continue}
+  const rest=name.slice(hit[0].length),n=/(\d+)/.exec(rest)
+  const g=groups.get(hit[1].slug)||{product:hit[1],files:[]}
+  g.files.push({file,order:n?+n[1]:rest.replace(/[\s_()-]/g,'')?1000:0})
+  groups.set(hit[1].slug,g)
+ }
+ for(const g of groups.values())g.files.sort((a,b)=>a.order-b.order||a.file.name.localeCompare(b.file.name))
+ return {groups:[...groups.values()],unmatched}
+}
+export function photosForm(detail,{api,esc,P}){
+ detail.innerHTML=`<div class="fields">
+ <p>Pilih banyak foto sekaligus. Nama file diawali kode model: <b>AA-501.jpg</b> menjadi foto utama, lalu <b>AA-501-2.jpg</b>, <b>AA-501-3.jpg</b>, dan seterusnya masuk galeri. Penulisan AA501 atau AA 501 juga dikenali. Foto diperkecil otomatis sebelum diunggah.</p>
+ <div><label class="btn out upl">Pilih foto<input type="file" id="bulkFiles" accept="image/jpeg,image/png,image/webp" multiple hidden></label></div>
+ <label class="check"><input type="checkbox" id="replace" checked> Ganti foto lama. Kalau tidak dicentang, foto baru ditambahkan ke galeri.</label>
+ <div id="matches"></div>
+ <div><button class="btn pri" id="upload" type="button" disabled>Unggah</button> <output class="result"></output></div></div>`
+ const q=s=>detail.querySelector(s)
+ let plan={groups:[],unmatched:[]}
+ q('#bulkFiles').onchange=e=>{
+  plan=matchPhotos([...e.target.files],P)
+  const count=plan.groups.reduce((n,g)=>n+Math.min(g.files.length,9),0)
+  q('#matches').innerHTML=`<ul class="matches">${plan.groups.map(g=>`<li><b>${esc(g.product.card)}</b> ${g.files.map((f,i)=>`<span class="${i===0?'main':''}">${esc(f.file.name)}${i===0?' (utama)':''}</span>`).join('')}${g.files.length>9?' <small>Hanya 9 foto pertama yang dipakai.</small>':''}</li>`).join('')}
+   ${plan.unmatched.map(f=>`<li class="bad"><b>Tidak cocok dengan produk mana pun:</b> <span>${esc(f.name)}</span></li>`).join('')}</ul>`
+  q('#upload').disabled=!count
+  q('#upload').textContent=count?`Unggah ${count} foto untuk ${plan.groups.length} produk`:'Unggah'
+ }
+ q('#upload').onclick=async e=>{
+  const out=q('output.result'),replace=q('#replace').checked,items=[]
+  e.target.disabled=true
+  try{
+   const total=plan.groups.reduce((n,g)=>n+Math.min(g.files.length,9),0)
+   let done=0
+   for(const g of plan.groups){
+    const urls=[]
+    for(const f of g.files.slice(0,9)){out.textContent=`Mengunggah ${++done} dari ${total}…`;urls.push(await uploadImage(f.file))}
+    const p=g.product
+    items.push(replace?{slug:p.slug,photo:urls[0],gallery:urls.slice(1)}
+     :{slug:p.slug,photo:p.photo||urls[0],gallery:[...(p.gallery||[]),...(p.photo?urls:urls.slice(1))].slice(0,8)})
+   }
+   await api('photos',{items})
+   out.textContent='Foto tersimpan. Memuat ulang…';setTimeout(()=>location.reload(),700)
+  }catch(err){out.textContent=err.message;e.target.disabled=false}
+ }
+}
+
+/* Kesiapan: what is still sample or missing before the shop takes real orders. */
+export function readinessTab(work,{api,esc,P,pages,shop,services}){
+ const shown=P.filter(p=>(p.status??'tampil')==='tampil')
+ const unchecked=shown.filter(p=>!p.verified),noPhoto=shown.filter(p=>!p.photo),temporary=shown.filter(p=>/^\/images\//.test(p.photo||''))
+ const missing=f=>shown.filter(p=>!f(p)).map(p=>p.card)
+ const drafts=pages.filter(pg=>needsFilling(pg.body)).map(pg=>pg.title)
+ const stores=Object.values(shop.stores||{}).filter(Boolean).length
+ const item=(ok,title,detail='',names=[])=>`<li class="${ok?'ok':'todo'}"><b>${ok?'✓':'!'} ${esc(title)}</b>${detail?` <span>${esc(detail)}</span>`:''}${!ok&&names.length?`<small>${names.slice(0,40).map(esc).join(', ')}${names.length>40?', …':''}</small>`:''}</li>`
+ const of=(list,what)=>list.length?list.length+' dari '+shown.length+' produk '+what+'.':'Semua produk lengkap.'
+ work.innerHTML=`<div class="readiness">
+ <p>Daftar ini menunjukkan data yang masih contoh atau belum lengkap sebelum toko menerima pesanan asli. Saat ini ${shown.length} produk tampil di toko.</p>
+ <h3>Produk yang tampil</h3><ul>
+ ${item(!unchecked.length,'Harga, stok, dan berat paket dicek owner',of(unchecked,'belum dicek'),unchecked.map(p=>p.card))}
+ ${item(!noPhoto.length&&!temporary.length,'Foto produk resmi',[noPhoto.length&&noPhoto.length+' produk tanpa foto.',temporary.length&&temporary.length+' produk masih memakai foto sementara dari toko reseller.'].filter(Boolean).join(' ')||'Semua produk memakai foto yang diunggah.',[...noPhoto,...temporary].map(p=>p.card))}
+ ${item(!missing(p=>p.desc).length,'Deskripsi',of(missing(p=>p.desc),'belum punya deskripsi'),missing(p=>p.desc))}
+ ${item(!missing(p=>p.specs?.length).length,'Spesifikasi',of(missing(p=>p.specs?.length),'belum punya spesifikasi'),missing(p=>p.specs?.length))}
+ ${item(!missing(p=>p.dims).length,'Ukuran paket untuk ongkir',of(missing(p=>p.dims),'belum punya ukuran paket'),missing(p=>p.dims))}
+ </ul>
+ <h3>Halaman dan pengaturan</h3><ul>
+ ${item(!drafts.length,'Teks halaman',drafts.length?'Masih ada isian dalam kurung siku. Lengkapi di menu Konten.':'Semua halaman sudah diisi.',drafts)}
+ ${item(stores>0,'Link toko marketplace resmi',stores?stores+' link terisi.':'Isi di menu Pengaturan.')}
+ ${item(!!(shop.wa&&shop.contact),'WhatsApp dan alamat toko',shop.wa&&shop.contact?'':'Isi di menu Pengaturan.')}
+ ${item(!!(services.mid||shop.bank),'Cara pembayaran',services.mid?'Midtrans aktif.':shop.bank?'Transfer bank manual.':'Isi rekening di Pengaturan atau aktifkan Midtrans di Integrasi.')}
+ ${item(!!(shop.notify&&services.gmail),'Email notifikasi pesanan',shop.notify&&services.gmail?shop.notify:'Isi email di Pengaturan dan aktifkan Gmail di Integrasi.')}
+ </ul>
+ ${unchecked.length?`<div class="box"><p>Sebelum toko live, sembunyikan dulu produk yang belum dicek owner supaya harga contoh tidak terlihat pembeli. Produknya tidak terhapus dan bisa ditampilkan lagi dari menu Produk.</p>
+ <button class="btn out" id="hide" type="button">Sembunyikan ${unchecked.length} produk yang belum dicek</button> <output></output></div>`:''}
+ </div>`
+ const hide=work.querySelector('#hide')
+ if(hide)hide.onclick=async()=>{
+  const out=work.querySelector('.readiness output')
+  if(!hide.dataset.sure){hide.dataset.sure='1';hide.textContent='Klik sekali lagi untuk menyembunyikan';return}
+  hide.disabled=true
+  try{const r=await api('hide-unverified');out.textContent=r.hidden+' produk disembunyikan. Memuat ulang…';setTimeout(()=>location.reload(),700)}
+  catch(err){out.textContent=err.message;hide.disabled=false}
+ }
 }

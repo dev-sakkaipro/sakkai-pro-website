@@ -1,4 +1,4 @@
-import {productForm,productBadge,productStatuses,categoriesTab,contentTab} from './admin-catalog.js'
+import {productForm,productBadge,productStatuses,categoriesTab,contentTab,importForm,downloadSheet,photosForm,readinessTab} from './admin-catalog.js'
 export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,logout,receipt,toast},tab='orders'){
  const root=document.querySelector('#panel'), find=s=>root.querySelector(s)
  document.title='Admin · Sakkai Pro'
@@ -9,7 +9,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  root.innerHTML='Memuat…'
  try{
  const {shop,orders,services,mail,categories,articles,pages}=await api('admin')
- const tabs={orders:'Pesanan',products:'Produk',categories:'Kategori',content:'Konten',settings:'Pengaturan',integrations:'Integrasi'}
+ const tabs={orders:'Pesanan',products:'Produk',categories:'Kategori',content:'Konten',settings:'Pengaturan',integrations:'Integrasi',readiness:'Kesiapan'}
  const active=orders.filter(o=>o.live===shop.live)
  const income=active.filter(o=>['paid','packed','shipped','done'].includes(o.status)).reduce((sum,o)=>sum+o.total,0)
  const metrics={'Pembayaran diterima':fmt(income),'Menunggu pembayaran':active.filter(o=>o.status==='pending').length,'Perlu dikirim':active.filter(o=>['packed','paid'].includes(o.status)).length,'Stok ≤ 3':P.filter(p=>p.stock<=3).length}
@@ -22,6 +22,8 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  if(tab==='integrations'){await integrations(work,api,esc);return}
  if(tab==='categories'){categoriesTab(work,{api,esc,P,categories});return}
  if(tab==='content'){contentTab(work,{api,esc,P,CATS,articles,pages,stores:shop.stores||{}});return}
+ if(tab==='readiness'){readinessTab(work,{api,esc,P,pages,shop,services});return}
+ const unchecked=P.filter(p=>(p.status??'tampil')==='tampil'&&!p.verified).length
  const field=(k,label,v='',options='')=>`<label>${label}<input name="${k}" value="${esc(v)}" ${options}></label>`
  const area=(k,label,v)=>`<label class="wide">${label}<textarea rows="3" name="${k}">${esc(v)}</textarea></label>`
  function submit(callback){
@@ -53,6 +55,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  <p class="wide">Tarif per kg untuk zona 1 sampai 4. Isi 0 untuk menonaktifkan layanan di zona tersebut.</p>
  ${shop.couriers.map((c,i)=>`<div><b>${esc(c.n)}</b><div class="rates">${[1,2,3,4].map(z=>field('r'+i+z,'Zona '+z,c.r[z],'type="number" min="0" required')).join('')}</div></div>`).join('')}
  <p class="wide">Atur profil Sandbox dan Produksi di <a href="/admin/integrations"><u>Integrasi</u></a>. Centang di bawah untuk menggunakan profil Produksi.</p>
+ ${unchecked?`<p class="wide notice">${unchecked} produk yang tampil belum dicek owner, jadi harga dan stoknya masih contoh. Lihat menu <a href="/admin/readiness"><u>Kesiapan</u></a> sebelum menerima pesanan asli.</p>`:''}
  <label class="wide notice"><input type="checkbox" name="live" ${shop.live?'checked':''}> Terima pesanan asli. Saya sudah memeriksa stok, harga, foto, berat, tarif, dan rekening.</label>${save}</form>`
  submit(async d=>{
  const cities={}
@@ -66,7 +69,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  })
  return
  }
- work.innerHTML=`<div class="row fields"><input id="filter" type="search" placeholder="Cari ${tab==='products'?'produk atau kode':'pesanan, nama, atau resi'}">${tab==='products'?`<select id="status"><option value="">Semua status</option>${Object.entries(productStatuses).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="btn pri" id="add">Tambah produk</button>`:`<select id="status"><option value="">Semua status</option>${Object.entries(labels).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`}</div><div id="list"></div><dialog><div class="row"><strong id="heading"></strong><button class="close" aria-label="Tutup">×</button></div><div id="detail"></div></dialog>`
+ work.innerHTML=`<div class="row fields"><input id="filter" type="search" placeholder="Cari ${tab==='products'?'produk atau kode':'pesanan, nama, atau resi'}">${tab==='products'?`<select id="status"><option value="">Semua status</option>${Object.entries(productStatuses).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="btn pri" id="add">Tambah produk</button></div><div class="row tools"><button class="btn out" id="import">Impor data</button><button class="btn out" id="photos">Foto massal</button><button class="btn out" id="export">Unduh sheet produk</button>`:`<select id="status"><option value="">Semua status</option>${Object.entries(labels).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`}</div><div id="list"></div><dialog><div class="row"><strong id="heading"></strong><button class="close" aria-label="Tutup">×</button></div><div id="detail"></div></dialog>`
  const dialog=find('dialog'),detail=find('#detail')
  find('.close').onclick=()=>dialog.close()
  function edit(p={}){
@@ -115,7 +118,14 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  root.querySelectorAll('.record').forEach((b,i)=>b.onclick=()=>products?edit(list[i]):order(list[i]))
  }
  find('#filter').oninput=render
- if(products)find('#add').onclick=()=>edit()
+ if(products){
+  find('#add').onclick=()=>edit()
+  const wide=(title,fill)=>{find('#heading').textContent=title;dialog.classList.add('wide-dialog');fill();dialog.showModal()}
+  dialog.addEventListener('close',()=>dialog.classList.remove('wide-dialog'))
+  find('#import').onclick=()=>wide('Impor data produk',()=>importForm(detail,{api,esc}))
+  find('#photos').onclick=()=>wide('Foto massal',()=>photosForm(detail,{api,esc,P}))
+  find('#export').onclick=()=>downloadSheet(P,CATS)
+ }
  find('#status').onchange=render
  render()
  }catch(e){root.textContent=e.message}

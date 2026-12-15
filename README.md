@@ -70,10 +70,22 @@ The shop's own Tokopedia, Shopee and TikTok Shop addresses go in **Pengaturan**.
 
 ## Admin menus
 
-- **Produk**: every product detail, status (Tampil, Disembunyikan, Arsip), main photo and up to 8 gallery photos. Photos are shrunk to 1600 px and converted to WebP in the browser, then uploaded (JPEG, PNG or WebP, at most 5 MB). They are stored in `DATA_DIR/uploads`, named by the SHA-256 of their content, so back up that folder with the database.
+- **Produk**: every product detail, status (Tampil, Disembunyikan, Arsip), the "checked by the owner" tick, main photo and up to 8 gallery photos. The toolbar has **Impor data**, **Foto massal** and **Unduh sheet produk** (see below). Photos are shrunk to 1600 px and converted to WebP in the browser, then uploaded (JPEG, PNG or WebP, at most 5 MB). They are stored in `DATA_DIR/uploads`, named by the SHA-256 of their content, so back up that folder with the database.
 - **Kategori**: add, rename, reorder; a category still used by a product cannot be deleted.
 - **Konten**: edit the fixed pages and write articles, both with a live preview. Pages that still contain words in square brackets show **Perlu dilengkapi**. New articles start hidden.
+- **Kesiapan**: what is still sample data or missing before taking real orders: products not checked by the owner, temporary reseller photos, missing descriptions, specifications and package sizes, draft pages, store links, contact, payment and email. One button hides every product the owner has not checked.
 - **Pengaturan**: besides contact, bank and rates, an admin email that receives "new order" and "payment received" messages (needs Gmail in Integrasi), and the official marketplace store links.
+
+## Product data from sheets
+
+**Impor data** reads an Excel file (.xlsx), a CSV file, a table pasted from Excel or Google Sheets, or a Deep Research report (.md, the CSV block with the model codes). Columns are found by their header, so their order does not matter: SKU, Kode model, Nama produk di website, HARGA JUAL (Rp), STOK, BERAT PAKET (kg), PANJANG/LEBAR/TINGGI PAKET (cm), GARANSI, DAYA (W), DEBIT (L/jam), TINGGI ANGKAT / HEAD (m), OUTPUT UDARA (L/menit), KAPASITAS AKUARIUM (liter / cm), UKURAN PRODUK, ISI KEMASAN, SUMBER VERIFIKASI SPEK. Rows are matched to products by SKU or model code. Nothing is saved until the admin has looked at the list of changes and pressed **Simpan baris yang dicentang**.
+
+- **Sheet dari owner** is official data. A row with price, stock and package weight marks the product as checked by the owner (`verified`, with the date).
+- **Hasil riset Deep Research** is public research. Only specifications, box contents, package weight and size, and warranty are taken. Price and stock are never changed, products the owner has checked are skipped, and rows with confidence RENDAH start unticked. Market prices are shown for reference only.
+
+**Unduh sheet produk** downloads the products in the same layout. Price, stock and weight stay empty for products the owner has not checked, so the sheet can go to the owner and come back through Impor data. The source note (`source`) is visible only to the admin.
+
+**Foto massal** takes many photos at once and assigns them by file name: `AA-501.jpg` becomes the main photo, `AA-501-2.jpg`, `AA-501-3.jpg` and so on go to the gallery (AA501 and AA 501 work too). The code is in `public/sheet.js` (reading and writing sheets, no libraries) and `catalog-import.js` (the import rules).
 
 ## Admin two-step sign-in (2FA)
 

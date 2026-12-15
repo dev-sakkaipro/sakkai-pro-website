@@ -2,6 +2,7 @@ import {addressOK} from './providers.js'
 import {setupProfiles} from './integrations.js'
 import {page,render,sitemap,robots,siteUrl,indexing} from './seo.js'
 import * as totp from './totp.js'
+import {plan} from './catalog-import.js'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto'
@@ -41,6 +42,11 @@ if(!get('shop'))atomic(()=>{
   if(!one("select 1 from docs where kind='category'"))for(const c of seed.categories)put('category',{...c,version:1},c.key)
   if(!one("select 1 from docs where kind='article'"))for(const a of seed.articles)put('article',{...a,version:1},a.slug)
   for(const p of seed.pages)if(!get('page',p.key))put('page',{...p,version:1},p.key)
+  // The two media filter products take the SKUs used in the owner's sheet and the research tables.
+  for(const [slug,old,sku] of [['super-bio-magic-500','SP-SUPERBIOMAGIC5','SP-SBM500'],['nylon-mate-sponge-8d','SP-NYLONMATESPONG','SP-NM8D']]){
+   const p=get('product',slug)
+   if(p?.sku===old)put('product',{...p,sku},slug)
+  }
  })
 }
 const categories=()=>all("select body from docs where kind='category'").sort((a,b)=>a.order-b.order||a.key.localeCompare(b.key))
@@ -108,8 +114,11 @@ function extras(b){
  if('gtin' in b){o.gtin=str(b.gtin,14,0);check(!o.gtin||/^(\d{8}|\d{12,14})$/.test(o.gtin),'Barcode harus 8, 12, 13, atau 14 angka.')}
  if('status' in b){check(['tampil','sembunyi','arsip'].includes(b.status),'Pilih status tampil.');o.status=b.status}
  if('faq' in b)o.faq=list(b.faq,10).map(x=>({q:str(x?.q,200),a:str(x?.a,1000)}))
+ if('verified' in b)o.verified=b.verified===true
  return o
 }
+// Dates in Jakarta time, for "checked by the owner on".
+const today=()=>new Date(Date.now()+7*3600000).toISOString().slice(0,10)
 function saveCategory(b){
  const key=str(b.key,30)
  check(/^[a-z0-9][a-z0-9-]{1,29}$/.test(key),'Kode kategori: huruf kecil, angka, dan tanda minus.')
@@ -166,8 +175,43 @@ function saveProduct(b){
  check(!photo||photo===p?.photo||photoOK(photo),'Gunakan foto yang diunggah atau URL HTTPS.')
  const card=str(b.card,100),m=p?.m||slug
  const product={...p,slug,m,sku:p?.sku||'SP-'+slug,card,title:p?.card===card?p.title:'Sakkai Pro '+card,t:p?.card===card?p.t:card,c:b.c,sub:str(b.sub,60),spec:str(b.spec,1500,0),photo,stock:num(b.stock,1000000),sim:num(b.sim,1e9,1),w:num(b.grams,100000,1)/1000,...extras(b),version:b.version+1}
+ if(product.verified&&!p?.verified)product.verifiedAt=today()
+ if(!product.verified)delete product.verifiedAt
  put('product',product,slug)
  return product
+}
+// Admin → Produk → Impor data: the first call shows what would change, the second (apply) saves
+// the rows the admin ticked. Both run the same plan on the products as they are at that moment.
+function importRows(b){
+ check(['owner','riset'].includes(b.mode),'Pilih sumber data.')
+ const rows=list(b.rows,500).map(r=>{
+  check(r&&typeof r==='object'&&!Array.isArray(r))
+  const o={}
+  for(const [k,v] of Object.entries(r))if(/^[a-z0-9]{1,60}$/.test(k)&&typeof v==='string')o[k]=v.slice(0,2000)
+  return o
+ })
+ const compute=()=>plan(b.mode,rows,all("select body from docs where kind='product'"),today())
+ if(b.apply!==true)return {rows:compute()}
+ const pick=new Set(list(b.pick,500).map(i=>num(i,499)))
+ return atomic(()=>{
+  let saved=0
+  for(const r of compute()){
+   if(!pick.has(r.n)||r.error||!r.changes.length)continue
+   const p=get('product',r.slug)
+   put('product',{...p,...r.set,version:p.version+1},p.slug);saved++
+  }
+  return {saved}
+ })
+}
+// Admin → Produk → Foto massal: main photo and gallery for many products at once.
+function savePhotos(b){
+ const items=list(b.items,200)
+ for(const it of items){
+  const p=get('product',str(it?.slug,50))
+  check(p,'Produk '+it?.slug+' tidak ditemukan.',404)
+  put('product',{...p,photo:photoURL(it.photo),gallery:list(it.gallery??[],8).map(photoURL),version:p.version+1},p.slug)
+ }
+ return {saved:items.length}
 }
 function configure(b,shop){
  check(shop.version===b.version,'Muat ulang pengaturan.',409)
@@ -402,7 +446,7 @@ async function api(path,b,req,res){
  if(path==='/api/store'){
  const {bank,...settings}=shop;settings.services=services
  const products=all("select body from docs where kind='product'")
- return {products:admin?products:products.filter(visible),categories:catMap(),articles:articles(),pages:pages(),settings,user}
+ return {products:admin?products:products.filter(visible).map(({source,...p})=>p),categories:catMap(),articles:articles(),pages:pages(),settings,user}
  }
  if(path==='/api/forgot'){limit(ip+'forgot',5);return forgot(b,shop,ownBase(shop.live))}
  if(path==='/api/reset'){limit(ip+'reset',10);return atomic(()=>resetPassword(b))}
@@ -481,6 +525,13 @@ async function api(path,b,req,res){
  if(path==='/api/article')return atomic(()=>saveArticle(b))
  if(path==='/api/page')return atomic(()=>savePage(b))
  if(path==='/api/product')return atomic(()=>saveProduct(b))
+ if(path==='/api/import')return importRows(b)
+ if(path==='/api/photos')return atomic(()=>savePhotos(b))
+ if(path==='/api/hide-unverified')return atomic(()=>{
+  const hidden=all("select body from docs where kind='product'").filter(p=>visible(p)&&!p.verified)
+  for(const p of hidden)put('product',{...p,status:'sembunyi',version:p.version+1},p.slug)
+  return {hidden:hidden.length}
+ })
  if(path==='/api/settings')return configure(b,shop)
  if(path==='/api/status')return atomic(()=>update(b))
  check(false,'Tidak ditemukan.',404)
@@ -510,7 +561,8 @@ createServer(async(req,res)=>{
  const hook=path==='/api/midtrans/notification'
  check(req.method==='POST'&&(hook||(req.headers['content-type']==='application/json'&&req.headers['x-shop']==='1')),'Permintaan tidak valid.',403)
  let size=0,chunks=[]
- for await(const part of req){size+=part.length;check(size<65536);chunks.push(part)}
+ const max=path==='/api/import'||path==='/api/photos'?1048576:65536
+ for await(const part of req){size+=part.length;check(size<max,'Data terlalu besar.',413);chunks.push(part)}
  const b=JSON.parse(Buffer.concat(chunks));check(b&&typeof b==='object')
  if(hook){
   const o=readOrder(b.order_id)
@@ -523,7 +575,7 @@ createServer(async(req,res)=>{
  }
  check(req.method==='GET'||req.method==='HEAD','Metode tidak didukung.',405)
  if(!indexing())res.setHeader('X-Robots-Tag','noindex, nofollow')
- const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/markup.js':'text/javascript','/admin-catalog.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
+ const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/markup.js':'text/javascript','/admin-catalog.js':'text/javascript','/sheet.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
  if(mime){res.setHeader('Content-Type',mime);return res.end(readFileSync('public'+path))}
  const up=path.match(UPLOAD)
  if(up){

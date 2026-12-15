@@ -101,3 +101,31 @@ output.result{color:#ab2d1f;font-size:14px}
 .boxh{font-size:15px;margin:18px 0 6px}
 .boxl{margin:0;padding-left:18px;line-height:1.8}
 .forgot{font-size:13px;text-decoration:underline;color:#444}
+/* Admin: import, bulk photos, readiness */
+.row.tools{justify-content:flex-start;gap:8px;flex-wrap:wrap;margin:-4px 0 14px}
+.record small.unchecked{color:#8a5a00}
+label.check{display:flex;gap:8px;align-items:flex-start;font-weight:400}
+fieldset.choice{border:1px solid #e5e8e8;border-radius:10px;padding:10px 14px;display:grid;gap:8px}
+fieldset.choice label{display:flex;gap:8px;align-items:flex-start;font-weight:400}
+.import-table{overflow:auto;max-height:55vh;border:1px solid #e5e8e8;border-radius:10px;margin:10px 0}
+.import-table table{border-collapse:collapse;width:100%;font-size:13px}
+.import-table th,.import-table td{padding:8px 10px;border-bottom:1px solid #eef0f0;text-align:left;vertical-align:top}
+.import-table th{position:sticky;top:0;background:#f6f7f7}
+.import-table td small{display:block;color:#666}
+.import-table s{color:#8b9192}
+.import-table tr.bad td{background:#fff6f4}
+.import-table td:nth-child(3){min-width:280px}
+.matches{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px;font-size:14px}
+.matches span{display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border-radius:6px;background:#f2f4f4}
+.matches span.main{background:#e3f3ec}
+.matches li.bad span{background:#fff0ec}
+.readiness ul{list-style:none;padding:0;display:grid;gap:8px;margin:8px 0 20px}
+.readiness li{border:1px solid #e5e8e8;border-radius:10px;padding:10px 14px}
+.readiness li.ok b{color:#12634b}
+.readiness li.todo{background:#fffaf0;border-color:#f1dfb5}
+.readiness li.todo b{color:#8a5a00}
+.readiness li small{display:block;margin-top:4px;color:#666}
+.readiness .box{margin-top:10px}
+.fields fieldset.choice input[type=radio]{display:inline-block;width:auto;flex:none;margin:3px 0 0;padding:0}
+fieldset.choice label span{flex:1}
+.upl input[type=file]{display:none}
