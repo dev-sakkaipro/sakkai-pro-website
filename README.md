@@ -1,27 +1,32 @@
-# Sakkai Pro – website resmi
+# Sakkai Pro – website resmi (buatan sendiri)
 
-Toko online resmi Sakkai Pro: WordPress + WooCommerce, pembayaran Midtrans Snap,
-ongkir Biteship, notifikasi Telegram, asisten AI yang membaca katalog, SEO/AEO.
+Toko online resmi Sakkai Pro tanpa WordPress/WooCommerce: Next.js di Netlify,
+database dan login admin di Supabase, pembayaran Midtrans Snap, ongkir Biteship.
+
+## Menjalankan di komputer
+
+```
+npm install
+npm run dev
+```
+
+Lalu buka http://localhost:3000.
 
 ## Struktur
 
-| Folder | Isi |
+| Lokasi | Isi |
 | --- | --- |
-| `staging/blueprint.json` | Versi uji di WordPress Playground: WordPress bahasa Indonesia, WooCommerce, Rupiah, kategori produk |
-| `data/` | Data produk untuk impor WooCommerce (draft, angka belum diverifikasi owner) |
-| `wp-content/mu-plugins/` | Tampilan Sakkai Pro dan penyesuaian WooCommerce; disalin apa adanya ke hosting nanti |
-| `tools/` | Skrip pembuat blueprint dan link versi uji |
+| `src/app/` | Halaman: beranda, produk, kategori, cari, keranjang |
+| `src/lib/katalog.ts` | Data produk sementara (dari `src/data/produk.json`) sampai Supabase siap |
+| `public/brand/` | Logo dan ikon |
+| `.env.example` | Daftar kunci rahasia; nilainya hanya di Netlify, tidak di repo |
+| `arsip/woocommerce-playground/` | Versi uji WooCommerce sebelumnya, tidak dipakai lagi |
 
-## Membuka versi uji
+## Tahapan
 
-Buka link Playground yang diberikan di thread master planner di Chrome atau Edge.
-Versi uji berjalan di browser dan tidak tersimpan: setiap kali dibuka, situs dibuat ulang dari `staging/blueprint.json`.
-
-## Status
-
-- Hari 1: kerangka repo dan versi uji WordPress + WooCommerce
-- Hari 2: 30 produk masuk dengan harga sementara (harga tertinggi reseller, dibulatkan ke atas ke ribuan); foto menyusul
-- Hari 3: mu-plugin `wp-content/mu-plugins/sakkai-pro.php` (palet hitam, logo crest, favicon, teks Indonesia), halaman berbahasa Indonesia, beranda = katalog produk
-- Hari 3b: foto uji 29 produk dari Netlify (sementara, dari reseller)
-- Hari 3c: beranda dengan banner hitam, kolom pencarian, kategori, dan 8 produk pilihan
-- Hari 4 (mulai): plugin Midtrans dan Biteship terpasang di versi uji; kunci API diisi manual oleh Loope, tidak disimpan di repo
+- [x] B1 kerangka: katalog 30 produk, kategori, pencarian kode model, halaman produk
+- [ ] B1 database Supabase
+- [ ] B3 keranjang dan checkout
+- [ ] B4 Midtrans Snap
+- [ ] B5 Biteship
+- [ ] B6 dashboard admin
