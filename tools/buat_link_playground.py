@@ -27,6 +27,12 @@ files = ['wp-content/mu-plugins/sakkai-pro.php'] + ['wp-content/mu-plugins/sakka
 write = "<?php " + " ".join(
     "@mkdir(dirname('/wordpress/%s'), 0777, true); file_put_contents('/wordpress/%s', base64_decode('%s'));" % (f, f, b64(f)) for f in files)
 
+FOTO_BASE = 'https://beautiful-sable-d6d744.netlify.app/'  # foto uji sementara, nama file = SKU
+photos = ("<?php require '/wordpress/wp-load.php'; require_once ABSPATH . 'wp-admin/includes/media.php'; require_once ABSPATH . 'wp-admin/includes/file.php'; require_once ABSPATH . 'wp-admin/includes/image.php'; "
+"add_filter('intermediate_image_sizes_advanced', function ($s) { return array_intersect_key($s, array_flip(array('thumbnail','woocommerce_thumbnail','woocommerce_single'))); }); "
+"foreach (wc_get_products(array('limit' => -1)) as $p) { if ($p->get_image_id()) continue; $id = media_sideload_image('" + FOTO_BASE + "' . $p->get_sku() . '.webp', $p->get_id(), $p->get_name(), 'id'); "
+"if (!is_wp_error($id)) { $p->set_image_id($id); $p->save(); } }")
+
 pages = ("<?php require '/wordpress/wp-load.php'; "
 "foreach (array('sample-page','laman-contoh') as $s) { $pg = get_page_by_path($s); if ($pg) wp_delete_post($pg->ID, true); } "
 "$hw = get_page_by_path('hello-world', OBJECT, 'post'); if ($hw) wp_delete_post($hw->ID, true); "
@@ -35,7 +41,7 @@ pages = ("<?php require '/wordpress/wp-load.php'; "
 "$rp = wc_get_page_id('refund_returns'); if ($rp > 0) wp_update_post(array('ID' => $rp, 'post_status' => 'draft')); "
 "update_option('show_on_front', 'page'); update_option('page_on_front', wc_get_page_id('shop')); flush_rewrite_rules();")
 
-bp['steps'] = base + [cats, {"step": "runPHP", "code": products}, {"step": "runPHP", "code": write}, {"step": "runPHP", "code": pages}]
+bp['steps'] = base + [cats, {"step": "runPHP", "code": products}, {"step": "runPHP", "code": photos}, {"step": "runPHP", "code": write}, {"step": "runPHP", "code": pages}]
 bp['landingPage'] = '/'
 json.dump(bp, open(os.path.join(repo, 'staging/blueprint.json'), 'w'), ensure_ascii=False, indent=2)
 s = json.dumps(bp, separators=(',', ':'), ensure_ascii=False)

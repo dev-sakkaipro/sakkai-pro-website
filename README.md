@@ -22,3 +22,4 @@ Versi uji berjalan di browser dan tidak tersimpan: setiap kali dibuka, situs dib
 - Hari 1: kerangka repo dan versi uji WordPress + WooCommerce
 - Hari 2: 30 produk masuk dengan harga sementara (harga tertinggi reseller, dibulatkan ke atas ke ribuan); foto menyusul
 - Hari 3: mu-plugin `wp-content/mu-plugins/sakkai-pro.php` (palet hitam, logo crest, favicon, teks Indonesia), halaman berbahasa Indonesia, beranda = katalog produk
+- Hari 3b: foto uji 29 produk dari Netlify (sementara, dari reseller)
