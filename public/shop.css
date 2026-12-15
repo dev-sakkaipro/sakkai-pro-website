@@ -66,3 +66,24 @@ output,#coerr{color:#ae301b}
 .apply .problem{color:#ab2d1f}
 #connections button:disabled{opacity:.5;cursor:default}
 @media(max-width:550px){.tabs{font-size:13px;gap:13px}.apply button{width:100%}.profilebar{gap:8px}}
+/* Admin: product photos, categories and articles */
+dialog{overflow:auto}
+dialog.wide-dialog{width:min(1180px,96vw)}
+.fields h3{margin:10px 0 0;font-size:15px}
+.photo-main{display:flex;gap:16px;align-items:flex-start}
+.photo-main>div{flex:1;display:grid;gap:10px;justify-items:start}
+.photo-main>div label:first-child{width:100%}
+.photo-main img{width:120px;height:120px;object-fit:contain;border:1px solid #e5e8e8;border-radius:10px;background:#fafafa}
+.upl{cursor:pointer;display:inline-flex}
+.lbl{display:block;font-size:13px;margin-bottom:8px}
+.gallery{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px}
+.gallery figure{position:relative;margin:0}
+.gallery img{width:84px;height:84px;object-fit:contain;border:1px solid #e5e8e8;border-radius:10px;background:#fafafa}
+.gallery button{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;border:0;background:#181818;color:white;cursor:pointer;line-height:1}
+.record small{font-weight:400}
+output.result{color:#ab2d1f;font-size:14px}
+.writer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.writer .preview{border:1px solid #e5e8e8;border-radius:14px;padding:18px;max-height:78dvh;overflow:auto;position:sticky;top:0}
+.writer details pre{font-size:12.5px;background:#f4f5f6;padding:10px;border-radius:8px;white-space:pre-wrap}
+@media(max-width:900px){.writer{grid-template-columns:1fr}.writer .preview{position:static;max-height:none}}
+@media(max-width:550px){.photo-main{flex-direction:column}}

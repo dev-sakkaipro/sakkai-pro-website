@@ -1,3 +1,4 @@
+import {productForm,productBadge,productStatuses,categoriesTab,contentTab} from './admin-catalog.js'
 export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,logout,receipt,toast},tab='orders'){
  const root=document.querySelector('#panel'), find=s=>root.querySelector(s)
  document.title='Admin · Sakkai Pro'
@@ -7,8 +8,8 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  }
  root.innerHTML='Memuat…'
  try{
- const {shop,orders,services,mail}=await api('admin')
- const tabs={orders:'Pesanan',products:'Produk',settings:'Pengaturan',integrations:'Integrasi'}
+ const {shop,orders,services,mail,categories,articles}=await api('admin')
+ const tabs={orders:'Pesanan',products:'Produk',categories:'Kategori',content:'Konten',settings:'Pengaturan',integrations:'Integrasi'}
  const active=orders.filter(o=>o.live===shop.live)
  const income=active.filter(o=>['paid','packed','shipped','done'].includes(o.status)).reduce((sum,o)=>sum+o.total,0)
  const metrics={'Pembayaran diterima':fmt(income),'Menunggu pembayaran':active.filter(o=>o.status==='pending').length,'Perlu dikirim':active.filter(o=>['packed','paid'].includes(o.status)).length,'Stok ≤ 3':P.filter(p=>p.stock<=3).length}
@@ -19,6 +20,8 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  find('#logout').onclick=logout
  const work=find('#workspace')
  if(tab==='integrations'){await integrations(work,api,esc);return}
+ if(tab==='categories'){categoriesTab(work,{api,esc,P,categories});return}
+ if(tab==='content'){contentTab(work,{api,esc,P,CATS,articles});return}
  const field=(k,label,v='',options='')=>`<label>${label}<input name="${k}" value="${esc(v)}" ${options}></label>`
  const area=(k,label,v)=>`<label class="wide">${label}<textarea rows="3" name="${k}">${esc(v)}</textarea></label>`
  function submit(callback){
@@ -37,6 +40,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  <h3 class="wide">Kontak dan pembayaran</h3>
  ${field('wa','WhatsApp Business (62…) ',shop.wa)}
  ${field('contact','Alamat dan jam operasional',shop.contact)}
+ ${field('notify','Email notifikasi pesanan baru (perlu Gmail aktif di Integrasi)',shop.notify||'','type="email" placeholder="admin@contoh.com"')}
  ${area('bank','Bank, nomor rekening, dan nama penerima',shop.bank)}
  ${area('returns','Garansi dan retur',shop.returns)}
  <h3 class="wide">Pengiriman</h3>
@@ -58,22 +62,12 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  })
  return
  }
- work.innerHTML=`<div class="row fields"><input id="filter" type="search" placeholder="Cari ${tab==='products'?'produk atau kode':'pesanan, nama, atau resi'}">${tab==='products'?'<button class="btn pri" id="add">Tambah produk</button>':`<select id="status"><option value="">Semua status</option>${Object.entries(labels).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`}</div><div id="list"></div><dialog><div class="row"><strong id="heading"></strong><button class="close" aria-label="Tutup">×</button></div><div id="detail"></div></dialog>`
+ work.innerHTML=`<div class="row fields"><input id="filter" type="search" placeholder="Cari ${tab==='products'?'produk atau kode':'pesanan, nama, atau resi'}">${tab==='products'?`<select id="status"><option value="">Semua status</option>${Object.entries(productStatuses).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="btn pri" id="add">Tambah produk</button>`:`<select id="status"><option value="">Semua status</option>${Object.entries(labels).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`}</div><div id="list"></div><dialog><div class="row"><strong id="heading"></strong><button class="close" aria-label="Tutup">×</button></div><div id="detail"></div></dialog>`
  const dialog=find('dialog'),detail=find('#detail')
  find('.close').onclick=()=>dialog.close()
  function edit(p={}){
  find('#heading').textContent=p.slug||'Tambah produk'
- detail.innerHTML=`<form id="editor" class="fields split">
- ${field('slug','Kode produk',p.slug,p.slug?'readonly':'required pattern="[A-Za-z0-9_-]+"')}
- ${field('card','Nama produk',p.card,'required')}
- <label>Kategori<select name="c">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===p.c?'selected':''}>${v.name}</option>`).join('')}</select></label>
- ${field('sub','Jenis produk',p.sub,'required')}
- ${field('sim','Harga (Rp)',p.sim,'required type="number" min="1"')}
- ${field('stock','Stok tersedia',p.stock??0,'required type="number" min="0"')}
- ${field('grams','Berat (gram)',Math.round(p.w*1000)||'','required type="number" min="1"')}
- ${field('photo','Foto (URL HTTPS)',p.photo)}
- ${area('spec','Spesifikasi',p.spec||'') }${save}</form>`
- submit(d=>api('product',{...d,version:p.version||0,grams:+d.grams,stock:+d.stock,sim:+d.sim}))
+ productForm(detail,p,{api,esc,CATS})
  dialog.showModal()
  }
  function order(o){
@@ -112,13 +106,13 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  const products=tab==='products'
  function render(){
  const q=find('#filter').value.toLowerCase(),status=find('#status')?.value
- const list=(products?P:orders).filter(p=>(!status||status===p.status)&&(products?p.card+' '+p.slug:p.id+' '+p.name+' '+p.email+' '+(p.resi||'')).toLowerCase().includes(q))
- find('#list').innerHTML=list.map(p=>products?`<button class="record"><span>${p.photo?`<img src="${esc(p.photo)}" alt="">`:''}<b>${esc(p.card)}</b></span><span>${fmt(p.sim)}</span><span>Stok ${p.stock}</span><strong>Edit ›</strong></button>`:`<button class="record"><span><b>${p.id} ${p.live?'':' · Uji'}</b></span><span>${esc(p.name)}<small>${date(p.created)}</small></span><span>${fmt(p.total)}</span><strong>${labels[p.status]} ›</strong></button>`).join('')||'<div class="empty">Belum ada data.</div>'
+ const list=(products?P:orders).filter(p=>(!status||status===(products?p.status??'tampil':p.status))&&(products?p.card+' '+p.slug:p.id+' '+p.name+' '+p.email+' '+(p.resi||'')).toLowerCase().includes(q))
+ find('#list').innerHTML=list.map(p=>products?`<button class="record"><span>${p.photo?`<img src="${esc(p.photo)}" alt="">`:''}<b>${esc(p.card)}${productBadge(p)}</b></span><span>${fmt(p.sim)}</span><span>Stok ${p.stock}</span><strong>Edit ›</strong></button>`:`<button class="record"><span><b>${p.id} ${p.live?'':' · Uji'}</b></span><span>${esc(p.name)}<small>${date(p.created)}</small></span><span>${fmt(p.total)}</span><strong>${labels[p.status]} ›</strong></button>`).join('')||'<div class="empty">Belum ada data.</div>'
  root.querySelectorAll('.record').forEach((b,i)=>b.onclick=()=>products?edit(list[i]):order(list[i]))
  }
  find('#filter').oninput=render
  if(products)find('#add').onclick=()=>edit()
- else find('#status').onchange=render
+ find('#status').onchange=render
  render()
  }catch(e){root.textContent=e.message}
 }

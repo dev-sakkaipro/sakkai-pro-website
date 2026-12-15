@@ -58,6 +58,13 @@ Products, categories and articles are stored in the database. On the first start
 
 Old order links `/pesanan/SP-…` open `/cek-pesanan?id=SP-…`.
 
+## Admin menus
+
+- **Produk**: every product detail, status (Tampil, Disembunyikan, Arsip), main photo and up to 8 gallery photos. Photos are shrunk to 1600 px and converted to WebP in the browser, then uploaded (JPEG, PNG or WebP, at most 5 MB). They are stored in `DATA_DIR/uploads`, named by the SHA-256 of their content, so back up that folder with the database.
+- **Kategori**: add, rename, reorder; a category still used by a product cannot be deleted.
+- **Konten**: write and edit articles with a live preview. New articles start hidden.
+- **Pengaturan**: besides contact, bank and rates, an admin email that receives "new order" and "payment received" messages (needs Gmail in Integrasi).
+
 ## Admin two-step sign-in (2FA)
 
 Stop the server, run `npm run admin-2fa` with the same DATA_DIR, and add the printed key to an authenticator app (Google Authenticator, Authy, 1Password). From then on the admin sign-in asks for the 6-digit code; each code works once. `npm run admin-2fa-off` turns it off. Both sign the admin out.

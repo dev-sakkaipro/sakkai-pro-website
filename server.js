@@ -5,7 +5,7 @@ import * as totp from './totp.js'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const dir=process.env.DATA_DIR||'data', secure=process.env.SECURE_COOKIE==='1'
@@ -85,7 +85,9 @@ setInterval(()=>{for(const [k,v] of buckets)if(v.until<Date.now())buckets.delete
 // Product details added for the full product page and Google. Each one changes only when the
 // request carries it, so the current admin form (which does not send them yet) keeps what is saved.
 const MARKETS={tokopedia:/^https:\/\/(www\.)?tokopedia\.com\//,shopee:/^https:\/\/(www\.)?shopee\.co\.id\//,tiktok:/^https:\/\/(www\.|shop\.)?tiktok\.com\//}
-const photoURL=v=>{v=str(v,500);check(/^https:\/\/[^\s"<>]+$/i.test(v)||/^\/images\/[\w+-]+\.webp$/.test(v),'Gunakan URL foto HTTPS.');return v}
+const UPLOAD=/^\/uploads\/[a-f0-9]{64}\.(webp|jpg|png)$/
+const photoOK=v=>/^https:\/\/[^\s"<>]+$/i.test(v)||/^\/images\/[\w+-]+\.webp$/.test(v)||UPLOAD.test(v)
+const photoURL=v=>{v=str(v,500);check(photoOK(v),'Gunakan foto yang diunggah atau URL HTTPS.');return v}
 const list=(v,max)=>{check(Array.isArray(v)&&v.length<=max);return v}
 function extras(b){
  const o={}
@@ -106,6 +108,44 @@ function extras(b){
  if('faq' in b)o.faq=list(b.faq,10).map(x=>({q:str(x?.q,200),a:str(x?.a,1000)}))
  return o
 }
+function saveCategory(b){
+ const key=str(b.key,30)
+ check(/^[a-z0-9][a-z0-9-]{1,29}$/.test(key),'Kode kategori: huruf kecil, angka, dan tanda minus.')
+ const c=get('category',key)
+ check((c?.version||0)===b.version,'Kategori berubah atau kode sudah ada. Muat ulang.',409)
+ const out={key,name:str(b.name,40),title:str(b.title,120),desc:str(b.desc,400),order:num(b.order,999),version:b.version+1}
+ put('category',out,key);return out
+}
+function deleteCategory(b){
+ const key=str(b.key,30)
+ check(get('category',key),'Kategori tidak ditemukan.',404)
+ const used=all("select body from docs where kind='product'").filter(p=>p.c===key).length
+ check(!used,'Kategori masih dipakai '+used+' produk. Pindahkan produknya dulu.',409)
+ run("delete from docs where kind='category' and id=?",key);return {ok:true}
+}
+function saveArticle(b){
+ const slug=str(b.slug,80)
+ check(/^[a-z0-9][a-z0-9-]{2,79}$/.test(slug),'Alamat artikel: huruf kecil, angka, dan tanda minus.')
+ const a=get('article',slug)
+ check((a?.version||0)===b.version,'Artikel berubah atau alamat sudah ada. Muat ulang.',409)
+ const cat=str(b.cat??'',30,0)
+ check(!cat||get('category',cat),'Pilih kategori.')
+ check(['tampil','sembunyi'].includes(b.status),'Pilih status tampil.')
+ const out={slug,title:str(b.title,120),metaTitle:str(b.metaTitle,120),desc:str(b.desc,300),kicker:str(b.kicker,30),cardTitle:str(b.cardTitle,120),teaser:str(b.teaser,200),
+  crumb:str(b.crumb,40),cat:cat||null,wide:b.wide===true,order:num(b.order,999),status:b.status,body:str(b.body,50000),version:b.version+1}
+ put('article',out,slug);return out
+}
+// Photos uploaded from admin: JPEG, PNG or WebP up to 5 MB, checked by their first bytes and
+// stored under the data folder with the SHA-256 of their content as the name.
+const KINDS={'image/jpeg':['jpg',b=>b[0]===0xff&&b[1]===0xd8&&b[2]===0xff],'image/png':['png',b=>b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))],'image/webp':['webp',b=>b.toString('latin1',0,4)==='RIFF'&&b.toString('latin1',8,12)==='WEBP']}
+mkdirSync(dir+'/uploads',{recursive:true,mode:0o700})
+function storeUpload(type,body){
+ const kind=KINDS[type]
+ check(kind&&kind[1](body),'Gunakan foto JPG, PNG, atau WebP.',415)
+ const name=createHash('sha256').update(body).digest('hex')+'.'+kind[0]
+ if(!existsSync(dir+'/uploads/'+name))writeFileSync(dir+'/uploads/'+name,body,{mode:0o600})
+ return {url:'/uploads/'+name}
+}
 function saveProduct(b){
  const slug=str(b.slug,50)
  check(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(slug),'Gunakan kode tanpa spasi.')
@@ -113,7 +153,7 @@ function saveProduct(b){
  check((p?.version||0)===b.version,'Produk berubah atau kode sudah ada. Muat ulang.',409)
  check(Object.hasOwn(catMap(),String(b.c)),'Pilih kategori.')
  const photo=str(b.photo,500,0)
- check(!photo||photo===p?.photo||/^https:\/\/[^\s"<>]+$/i.test(photo),'Gunakan URL foto HTTPS.')
+ check(!photo||photo===p?.photo||photoOK(photo),'Gunakan foto yang diunggah atau URL HTTPS.')
  const card=str(b.card,100),m=p?.m||slug
  const product={...p,slug,m,sku:p?.sku||'SP-'+slug,card,title:p?.card===card?p.title:'Sakkai Pro '+card,t:p?.card===card?p.t:card,c:b.c,sub:str(b.sub,60),spec:str(b.spec,1500,0),photo,stock:num(b.stock,1000000),sim:num(b.sim,1e9,1),w:num(b.grams,100000,1)/1000,...extras(b),version:b.version+1}
  put('product',product,slug)
@@ -121,7 +161,8 @@ function saveProduct(b){
 }
 function configure(b,shop){
  check(shop.version===b.version,'Muat ulang pengaturan.',409)
- const wa=str(b.wa,16,0),bank=str(b.bank,500,0),contact=str(b.contact,500,0),returns=str(b.returns,1000),live=b.live===true
+ const wa=str(b.wa,16,0),bank=str(b.bank,500,0),contact=str(b.contact,500,0),returns=str(b.returns,1000),live=b.live===true,notify=str(b.notify??'',120,0).toLowerCase()
+ check(!notify||addressOK(notify),'Periksa email notifikasi admin.')
  check(!wa||/^62\d{8,13}$/.test(wa),'Gunakan nomor WhatsApp berawalan 62.')
  if(live!==shop.live)check(!all('select body from orders').some(o=>o.status==='pending'),'Selesaikan atau batalkan pesanan yang menunggu pembayaran sebelum berganti mode.')
  const {services}=providers(live)
@@ -134,7 +175,7 @@ function configure(b,shop){
  check(Object.keys(cities).length>0)
  const couriers=shop.couriers.map((c,i)=>({...c,r:[0,...[1,2,3,4].map(z=>num(b.rates[i][z],10000000))]}))
  for(const z of Object.values(cities))check(couriers.some(c=>c.r[z]),'Setiap zona perlu kurir aktif.')
- put('shop',{wa,bank,contact,returns,live,cities,couriers,version:shop.version+1})
+ put('shop',{wa,bank,contact,returns,live,cities,couriers,notify,version:shop.version+1})
  return {ok:true}
 }
 const readOrder=id=>JSON.parse(one('select body from orders where id=?',str(id))?.body||'null')
@@ -144,8 +185,20 @@ function enqueue(o){
  const {services,letter}=providers(o.live)
  if(services.gmail){
   run('insert or ignore into mail values(?,?,?,0)',o.id+'-'+o.status,JSON.stringify(letter(o)),Date.now())
+  const to=get('shop').notify
+  if(to&&['pending','paid'].includes(o.status))run('insert or ignore into mail values(?,?,?,0)',o.id+'-admin-'+o.status,JSON.stringify(adminLetter(o,to)),Date.now())
   setImmediate(sendQueue)
  }
+}
+// Sent to the shop's own address: a new order, then its payment, with what is needed to pack it.
+function adminLetter(o,to){
+ const what=o.status==='paid'?'Pembayaran diterima, siap dikemas':'Pesanan baru, menunggu pembayaran'
+ const title=(o.live?'':'[UJI] ')+'[Admin] '+what+' - '+o.id
+ const url=(process.env.STORE_URL||'').replace(/\/$/,'')
+ const body=[title,'',...o.items.map(i=>i.card+' ('+i.sku+') x '+i.q),'Total Rp'+o.total.toLocaleString('id-ID')+' termasuk ongkir',
+  'Kurir: '+o.courier,'Penerima: '+o.name+', '+o.hp,o.address+', '+o.city+(o.postal?' '+o.postal:''),'',
+  url?url+'/admin/orders':'Buka panel admin, menu Pesanan.','Sakkai Pro'].join('\r\n')
+ return {live:o.live,to,title,body}
 }
 let busy=false
 async function sendQueue(){
@@ -298,9 +351,11 @@ function update(b,verified=false){
  run('update orders set body=? where id=?',JSON.stringify(o),o.id)
  enqueue(o);return o
 }
+const sessionId=req=>digest(req.headers.cookie?.match(/(?:^|; *)sp=([a-f0-9]+)/)?.[1]||'')
+const sessionUser=req=>one('select email from sessions where id=? and expiry>?',sessionId(req),Date.now())?.email||null
 async function api(path,b,req,res){
- const sid=digest(req.headers.cookie?.match(/(?:^|; *)sp=([a-f0-9]+)/)?.[1]||'')
- const user=one('select email from sessions where id=? and expiry>?',sid,Date.now())?.email||null
+ const sid=sessionId(req)
+ const user=sessionUser(req)
  const admin=user==='admin',shop=get('shop')
  const {services}=providers(shop.live)
  const cookie=(v,age)=>res.setHeader('Set-Cookie','sp='+v+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+age+(secure?'; Secure':''))
@@ -378,7 +433,11 @@ async function api(path,b,req,res){
   }else o.bookingStarted=false
   return save(o)
  }
- if(path==='/api/admin')return {shop,services,mail:one('select count(*) as count from mail').count,orders:all('select body from orders order by rowid desc')}
+ if(path==='/api/admin')return {shop,services,mail:one('select count(*) as count from mail').count,orders:all('select body from orders order by rowid desc'),
+  categories:categories(),articles:all("select body from docs where kind='article'").sort((a,b)=>a.order-b.order)}
+ if(path==='/api/category')return atomic(()=>saveCategory(b))
+ if(path==='/api/category-delete')return atomic(()=>deleteCategory(b))
+ if(path==='/api/article')return atomic(()=>saveArticle(b))
  if(path==='/api/product')return atomic(()=>saveProduct(b))
  if(path==='/api/settings')return configure(b,shop)
  if(path==='/api/status')return atomic(()=>update(b))
@@ -392,6 +451,16 @@ createServer(async(req,res)=>{
  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
  try{
  let path=req.url.split('?')[0]
+ if(path==='/api/upload'){
+ res.setHeader('Content-Type','application/json')
+ const type=String(req.headers['content-type']||'')
+ check(req.method==='POST'&&req.headers['x-shop']==='1'&&Object.hasOwn(KINDS,type),'Permintaan tidak valid.',403)
+ check(sessionUser(req)==='admin','Khusus admin.',403)
+ limit(req.socket.remoteAddress+'upload',60)
+ let size=0,chunks=[]
+ for await(const part of req){size+=part.length;check(size<=5*1024*1024,'Foto maksimal 5 MB.',413);chunks.push(part)}
+ return res.end(JSON.stringify(storeUpload(type,Buffer.concat(chunks))))
+ }
  if(path.startsWith('/api/')){
  res.setHeader('Content-Type','application/json')
  const hook=path==='/api/midtrans/notification'
@@ -410,8 +479,15 @@ createServer(async(req,res)=>{
  }
  check(req.method==='GET'||req.method==='HEAD','Metode tidak didukung.',405)
  if(!indexing())res.setHeader('X-Robots-Tag','noindex, nofollow')
- const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/markup.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
+ const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/markup.js':'text/javascript','/admin-catalog.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
  if(mime){res.setHeader('Content-Type',mime);return res.end(readFileSync('public'+path))}
+ const up=path.match(UPLOAD)
+ if(up){
+  check(existsSync(dir+path),'Tidak ditemukan.',404)
+  res.setHeader('Content-Type',{webp:'image/webp',jpg:'image/jpeg',png:'image/png'}[up[1]])
+  res.setHeader('Cache-Control','public, max-age=31536000, immutable')
+  return res.end(readFileSync(dir+path))
+ }
  const base=siteUrl(req)
  if(path==='/robots.txt'){res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(robots(base))}
  const data={products:all("select body from docs where kind='product'").filter(visible),cats:catMap(),articles:articles()}
