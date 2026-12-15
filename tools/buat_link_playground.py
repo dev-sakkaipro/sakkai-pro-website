@@ -41,7 +41,18 @@ pages = ("<?php require '/wordpress/wp-load.php'; "
 "$rp = wc_get_page_id('refund_returns'); if ($rp > 0) wp_update_post(array('ID' => $rp, 'post_status' => 'draft')); "
 "update_option('show_on_front', 'page'); update_option('page_on_front', wc_get_page_id('shop')); flush_rewrite_rules();")
 
-bp['steps'] = base + [cats, {"step": "runPHP", "code": products}, {"step": "runPHP", "code": photos}, {"step": "runPHP", "code": write}, {"step": "runPHP", "code": pages}]
+home = ("<?php require '/wordpress/wp-load.php'; "
+"$cats = array(); foreach (array('Pompa','Filter','Lampu','Aerator','Media Filter') as $n) { $t = get_term_by('name', $n, 'product_cat'); if ($t) $cats[] = '<a class=\"sk-cat\" href=\"' . esc_url(get_term_link($t)) . '\"><span>' . esc_html($n) . '</span></a>'; } "
+"$shop = get_permalink(wc_get_page_id('shop')); "
+"$c = '<!-- wp:html --><section class=\"sk-hero\"><p class=\"sk-eyebrow\">Toko resmi Sakkai Pro</p><h1>Perlengkapan akuarium dan kolam</h1><p>Pompa, filter, lampu, aerator, dan media filter langsung dari merek resminya.</p>'"
+" . '<form class=\"sk-search\" role=\"search\" action=\"' . esc_url(home_url('/')) . '\"><input type=\"search\" name=\"s\" placeholder=\"Cari kode model, misalnya AA-103\" aria-label=\"Cari produk\"><input type=\"hidden\" name=\"post_type\" value=\"product\"><button type=\"submit\">Cari</button></form></section>'"
+" . '<h2 class=\"sk-h2\">Belanja per kategori</h2><nav class=\"sk-cats\">' . implode('', $cats) . '</nav><h2 class=\"sk-h2\">Produk pilihan</h2><!-- /wp:html -->'"
+" . '<!-- wp:shortcode -->[products limit=\"8\" columns=\"4\" orderby=\"menu_order\"]<!-- /wp:shortcode -->'"
+" . '<!-- wp:html --><p class=\"sk-more\"><a class=\"wp-element-button\" href=\"' . esc_url($shop) . '\">Lihat semua produk</a></p><!-- /wp:html -->'; "
+"$id = wp_insert_post(array('post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Beranda', 'post_name' => 'beranda', 'post_content' => $c)); "
+"update_option('show_on_front', 'page'); update_option('page_on_front', $id);")
+
+bp['steps'] = base + [cats, {"step": "runPHP", "code": products}, {"step": "runPHP", "code": photos}, {"step": "runPHP", "code": write}, {"step": "runPHP", "code": pages}, {"step": "runPHP", "code": home}]
 bp['landingPage'] = '/'
 json.dump(bp, open(os.path.join(repo, 'staging/blueprint.json'), 'w'), ensure_ascii=False, indent=2)
 s = json.dumps(bp, separators=(',', ':'), ensure_ascii=False)
