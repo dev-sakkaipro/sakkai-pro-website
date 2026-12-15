@@ -8,7 +8,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  }
  root.innerHTML='Memuat…'
  try{
- const {shop,orders,services,mail,categories,articles}=await api('admin')
+ const {shop,orders,services,mail,categories,articles,pages}=await api('admin')
  const tabs={orders:'Pesanan',products:'Produk',categories:'Kategori',content:'Konten',settings:'Pengaturan',integrations:'Integrasi'}
  const active=orders.filter(o=>o.live===shop.live)
  const income=active.filter(o=>['paid','packed','shipped','done'].includes(o.status)).reduce((sum,o)=>sum+o.total,0)
@@ -21,7 +21,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  const work=find('#workspace')
  if(tab==='integrations'){await integrations(work,api,esc);return}
  if(tab==='categories'){categoriesTab(work,{api,esc,P,categories});return}
- if(tab==='content'){contentTab(work,{api,esc,P,CATS,articles});return}
+ if(tab==='content'){contentTab(work,{api,esc,P,CATS,articles,pages,stores:shop.stores||{}});return}
  const field=(k,label,v='',options='')=>`<label>${label}<input name="${k}" value="${esc(v)}" ${options}></label>`
  const area=(k,label,v)=>`<label class="wide">${label}<textarea rows="3" name="${k}">${esc(v)}</textarea></label>`
  function submit(callback){
@@ -41,6 +41,10 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  ${field('wa','WhatsApp Business (62…) ',shop.wa)}
  ${field('contact','Alamat dan jam operasional',shop.contact)}
  ${field('notify','Email notifikasi pesanan baru (perlu Gmail aktif di Integrasi)',shop.notify||'','type="email" placeholder="admin@contoh.com"')}
+ <h3 class="wide">Toko marketplace resmi</h3>
+ ${field('st_tokopedia','Link toko Tokopedia',shop.stores?.tokopedia||'','type="url" placeholder="https://www.tokopedia.com/..."')}
+ ${field('st_shopee','Link toko Shopee',shop.stores?.shopee||'','type="url" placeholder="https://shopee.co.id/..."')}
+ ${field('st_tiktok','Link toko TikTok Shop',shop.stores?.tiktok||'','type="url" placeholder="https://www.tiktok.com/..."')}
  ${area('bank','Bank, nomor rekening, dan nama penerima',shop.bank)}
  ${area('returns','Garansi dan retur',shop.returns)}
  <h3 class="wide">Pengiriman</h3>
@@ -58,7 +62,7 @@ export async function panel({api,P,user,labels,date,esc,fmt,CATS,auth,bindAuth,l
  cities[parts[0].trim()]=Number(parts[1])
  }
  const rates=shop.couriers.map((_,i)=>[0,...[1,2,3,4].map(z=>Number(d['r'+i+z]))])
- await api('settings',{...d,version:shop.version,live:!!d.live,cities,rates})
+ await api('settings',{...d,version:shop.version,live:!!d.live,cities,rates,stores:{tokopedia:d.st_tokopedia.trim(),shopee:d.st_shopee.trim(),tiktok:d.st_tiktok.trim()}})
  })
  return
  }

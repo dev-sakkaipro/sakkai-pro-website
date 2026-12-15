@@ -66,3 +66,27 @@ export function article(a,cats,products=[]){
 ${render(a.body,products)}
 </article>`
 }
+
+// Official marketplace stores, as set in admin Pengaturan.
+export const STORE_NAMES={tokopedia:'Tokopedia',shopee:'Shopee',tiktok:'TikTok Shop'}
+export function storeLinks(stores={},label='Toko resmi kami'){
+ const links=Object.entries(STORE_NAMES).filter(([k])=>stores[k]).map(([k,n])=>`<a class="btn out" href="${esc(stores[k])}" target="_blank" rel="noopener">${n}</a>`)
+ return links.length?`<div class="stores"><b>${esc(label)}</b><div>${links.join('')}</div></div>`:''
+}
+
+// Fixed pages (Tentang Kami, FAQ, Toko resmi, Syarat, Privasi).
+export function staticPage(pg,stores={}){
+ const extra=pg.key==='toko-resmi'?(storeLinks(stores,'Daftar toko resmi')||'<p class="notice">Daftar toko marketplace resmi segera diumumkan.</p>'):''
+ return `<article class="article"><div class="crumb"><a href="/">Beranda</a> / ${esc(pg.title)}</div>
+<h1 class="pg-h1">${esc(pg.title)}</h1>
+${render(pg.body)}
+${extra}
+</article>`
+}
+
+// The list at /panduan.
+export function guideList(articles){
+ return `<div class="crumb"><a href="/">Beranda</a> / Panduan</div><h1 class="pg-h1">Panduan memilih</h1>
+<p class="lead">Panduan dan perbandingan untuk memilih pompa, filter, lampu, dan aerator yang pas.</p>
+<div class="guides">${articles.map(a=>`<a class="gcard" href="/panduan/${encodeURIComponent(a.slug)}"><span class="k">${esc(a.kicker)}</span><b>${esc(a.cardTitle)}</b><span>${esc(a.teaser)}</span></a>`).join('')}</div>`
+}

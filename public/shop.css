@@ -87,3 +87,17 @@ output.result{color:#ab2d1f;font-size:14px}
 .writer details pre{font-size:12.5px;background:#f4f5f6;padding:10px;border-radius:8px;white-space:pre-wrap}
 @media(max-width:900px){.writer{grid-template-columns:1fr}.writer .preview{position:static;max-height:none}}
 @media(max-width:550px){.photo-main{flex-direction:column}}
+/* Product page: gallery, marketplace links, description, box contents; account links */
+.thumbs{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.thumbs button{width:64px;height:64px;padding:0;border:1px solid #e1e1e1;border-radius:10px;background:#f4f4f4;cursor:pointer;overflow:hidden}
+.thumbs button.on{border:2px solid #111}
+.thumbs img{width:100%;height:100%;object-fit:cover}
+.short{margin:10px 0 0;color:#3a3a3a;font-size:15px}
+.stores{margin:16px 0;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.stores b{font-size:13px;color:#5a5a5a;font-weight:600}
+.stores div{display:flex;flex-wrap:wrap;gap:8px}
+.stores .btn{padding:8px 14px;font-size:13px}
+.desc{max-width:780px;line-height:1.7}
+.boxh{font-size:15px;margin:18px 0 6px}
+.boxl{margin:0;padding-left:18px;line-height:1.8}
+.forgot{font-size:13px;text-decoration:underline;color:#444}

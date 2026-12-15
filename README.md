@@ -46,7 +46,7 @@ The first start imports seed.json once. Later changes are stored in data/shop.sq
 
 ## Search engines (SEO)
 
-Every page has its own address: `/produk/AA-501`, `/kategori/filter`, `/panduan/...`, `/info/...`. Old `#/` links still work and are moved to the new address. The server sends each page with its own title, description, canonical link, social preview tags and readable content, and product pages carry Google product data (JSON-LD: price in IDR, stock, SKU, brand) and breadcrumbs. `/sitemap.xml` lists the public pages and `/robots.txt` keeps cart, checkout, account, order and admin pages out. Category and guide titles live in `public/catalog.js`, shared by the browser and the server.
+Every page has its own address: `/produk/AA-501`, `/kategori/filter`, `/panduan` and `/panduan/...`, `/info/...`, `/tentang`, `/faq`, `/toko-resmi`. Old `#/` links still work and are moved to the new address. The server sends each page with its own title, description, canonical link, social preview tags and readable content, and product pages carry Google product data (JSON-LD: price in IDR, stock, SKU, brand) and breadcrumbs. `/sitemap.xml` lists the public pages and `/robots.txt` keeps cart, checkout, account, order and admin pages out. Category, article and page content comes from the database; the text format lives in `public/markup.js`, shared by the browser and the server.
 
 ## Catalog data
 
@@ -56,14 +56,24 @@ Products, categories and articles are stored in the database. On the first start
 - **Articles** (`article`): slug, title, meta title, description, card title, kicker and teaser for the home page, breadcrumb, category, wide layout, order, status, and the body. The body uses the short text format described at the top of `public/markup.js` (headings, lead, answer box, lists, tables, links, `[[bandingkan:AA-501,AA-502]]` comparison tables). Everything is escaped, so no HTML in an article reaches the page.
 - **Product details** besides price, stock and weight: `short`, `desc`, `gallery` (up to 8 photos), `specs` (name and value pairs), `box`, `warranty`, `dims` (cm), `market` (Tokopedia, Shopee, TikTok Shop links), `gtin`, `faq`, and `status` (`tampil`, `sembunyi`, `arsip`). A detail changes only when a save sends it. Hidden and archived products are left out of the shop, the sitemap and checkout; the admin still sees them.
 
+- **Pages** (`page`): About (`/tentang`), FAQ (`/faq`), Official stores (`/toko-resmi`), Terms (`/info/syarat`) and Privacy (`/info/privasi`). Each has a title, a search description and a body in the same text format. The seed texts are drafts: words in square brackets, such as `[nama perusahaan]` or `[kota]`, must be filled in, and the brand owner should approve the terms and privacy texts before launch. A page missing from the database is added from `seed.json` on the next start.
+
 Old order links `/pesanan/SP-…` open `/cek-pesanan?id=SP-…`.
+
+## Official marketplace stores
+
+The shop's own Tokopedia, Shopee and TikTok Shop addresses go in **Pengaturan**. They appear on the home page, on `/toko-resmi` and in the sitemap data; each product can also link to its own listing (`market`). Only links on those three sites are accepted.
+
+## Forgotten passwords
+
+`/akun/lupa-sandi` asks for an email and always gives the same answer, so it does not reveal who has an account. When Gmail is active in Integrasi and the account exists, it sends a link to `/akun/atur-sandi` that works once, for one hour. The link uses the shop address (`STORE_URL` or the address in Integrasi), never the address the request came from. Without Gmail the page tells customers to ask the admin on WhatsApp.
 
 ## Admin menus
 
 - **Produk**: every product detail, status (Tampil, Disembunyikan, Arsip), main photo and up to 8 gallery photos. Photos are shrunk to 1600 px and converted to WebP in the browser, then uploaded (JPEG, PNG or WebP, at most 5 MB). They are stored in `DATA_DIR/uploads`, named by the SHA-256 of their content, so back up that folder with the database.
 - **Kategori**: add, rename, reorder; a category still used by a product cannot be deleted.
-- **Konten**: write and edit articles with a live preview. New articles start hidden.
-- **Pengaturan**: besides contact, bank and rates, an admin email that receives "new order" and "payment received" messages (needs Gmail in Integrasi).
+- **Konten**: edit the fixed pages and write articles, both with a live preview. Pages that still contain words in square brackets show **Perlu dilengkapi**. New articles start hidden.
+- **Pengaturan**: besides contact, bank and rates, an admin email that receives "new order" and "payment received" messages (needs Gmail in Integrasi), and the official marketplace store links.
 
 ## Admin two-step sign-in (2FA)
 

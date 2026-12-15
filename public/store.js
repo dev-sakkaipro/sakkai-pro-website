@@ -1,16 +1,17 @@
 import {panel} from './admin.js'
 import {ALL,HOME,INFO_TITLES,productDesc} from './catalog.js'
-import {article} from './markup.js'
+import {article,staticPage,guideList,storeLinks} from './markup.js'
 async function api(route,data={}){
  const response=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-Shop':'1'},body:JSON.stringify(data)})
  const result=await response.json()
  if(!response.ok)throw Error(result.error)
  return result
 }
-const {products:P,user,settings,categories:CATS,articles:ARTS}=await api('store').catch(e=>{document.querySelector('#app').textContent='Toko belum dapat dimuat. Muat ulang halaman.';throw e})
+const {products:P,user,settings,categories:CATS,articles:ARTS,pages:PAGES}=await api('store').catch(e=>{document.querySelector('#app').textContent='Toko belum dapat dimuat. Muat ulang halaman.';throw e})
 const {mid,bite}=settings.services
 const ART=Object.fromEntries(ARTS.map(a=>[a.slug,a]))
 const catName=p=>esc(CATS[p.c]?.name||p.sub)
+const pageAt=()=>PAGES.find(x=>x.path===location.pathname.replace(/(.)\/$/,'$1'))
 const returned=new URLSearchParams(location.search).get('order')
 if(returned&&/^SP-[A-F0-9]+$/.test(returned))history.replaceState(null,'','/cek-pesanan?id='+returned)
 if(mid){
@@ -149,6 +150,7 @@ function vHome(){
     <div><b>Bayar aman</b><span>${mid?'QRIS dan virtual account via Midtrans.':'Transfer bank dengan konfirmasi admin.'}</span></div>
     <div><b>Pilihan pengiriman</b><span>JNE, TIKI, J&amp;T. Ongkir dan estimasi tampil saat checkout.</span></div>
   </div>
+  ${storeLinks(settings.stores,'Juga tersedia di toko resmi kami')}
 
   <h2 class="sec">Panduan memilih</h2>
   <div class="guides">
@@ -183,12 +185,13 @@ function vProduct(slug){
   const rel=P.filter(x=>x.c===p.c&&x!==p).slice(0,4);
   return `<div class="crumb"><a href="/">Beranda</a> / <a href="/kategori/${p.c}">${catName(p)}</a> / ${esc(p.m)}</div>
   <div class="pdp">
-    <div><div class="gal">${pic(p)}</div></div>
+    <div><div class="gal" id="gal">${pic(p)}</div>${gallery(p).length>1?`<div class="thumbs">${gallery(p).map((u,i)=>`<button type="button" data-img="${esc(u)}" class="${i?'':'on'}" aria-label="Foto ${i+1}"><img src="${esc(u)}" alt=""></button>`).join('')}</div>`:''}</div>
     <div>
       <div class="tags"><span class="tag">Produk resmi Sakkai Pro</span><span class="tag grey">Kode model ${esc(p.m)}</span><span class="tag grey">SKU ${p.sku}</span></div>
       <h1>${nb(p.title)}</h1>
       <div class="price">${fmt(p.sim)}</div>
       <div class="stock">${p.stock?'Stok: '+p.stock:'Stok habis'}</div>
+      ${p.short?`<p class="short">${esc(p.short)}</p>`:''}
       <div class="buy">
         <span class="qlb">Jumlah</span><div class="qty"><button data-q="-1" aria-label="Kurangi">−</button><input id="qty" value="1" inputmode="numeric" aria-label="Jumlah"><button data-q="1" aria-label="Tambah">+</button></div>
         <button class="btn pri" id="addCart" ${p.stock?"":"disabled"}>Tambah ke keranjang</button>
@@ -197,16 +200,20 @@ function vProduct(slug){
       <div class="infol">
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg><span><b>Pengiriman JNE, TIKI, J&amp;T.</b> Ongkir dan estimasi dihitung otomatis saat checkout sesuai alamat.</span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg><span>${mid?'<b>Midtrans.</b> Bayar dengan QRIS atau virtual account.':'<b>Transfer bank.</b> Admin memeriksa pembayaran sebelum pengemasan.'}</span></div>
-        <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span><b>Garansi resmi.</b> <a href="/info/garansi">Lihat ketentuan retur</a></span></div>
+        <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span><b>Garansi resmi.</b> ${p.warranty?esc(p.warranty)+' ':''}<a href="/info/garansi">Lihat ketentuan retur</a></span></div>
       </div>
+      ${storeLinks(p.market,'Juga tersedia di')}
     </div>
   </div>
+  ${p.desc?`<h2 class="sec">Deskripsi</h2><div class="desc">${p.desc.split(/\n\s*\n/).map(x=>`<p>${esc(x.trim())}</p>`).join('')}</div>`:''}
   <div class="two" style="margin-top:30px">
     <div><h2 class="sec" style="margin-top:0">Spesifikasi</h2>
-      <table class="spec"><tr><th>Merek</th><td>Sakkai Pro</td></tr><tr><th>Kode model</th><td>${esc(p.m)}</td></tr><tr><th>Kategori</th><td>${catName(p)} · ${esc(p.sub)}</td></tr><tr><th>Berat paket</th><td>${Math.round(p.w*1000)} g</td></tr>${p.spec?`<tr><th>Detail</th><td class="pre">${esc(p.spec)}</td></tr>`:''}</table>
+      <table class="spec"><tr><th>Merek</th><td>Sakkai Pro</td></tr><tr><th>Kode model</th><td>${esc(p.m)}</td></tr><tr><th>Kategori</th><td>${catName(p)} · ${esc(p.sub)}</td></tr><tr><th>Berat paket</th><td>${Math.round(p.w*1000)} g</td></tr>${p.dims?`<tr><th>Ukuran paket</th><td>${p.dims.l} × ${p.dims.w} × ${p.dims.h} cm</td></tr>`:''}${(p.specs||[]).map(x=>`<tr><th>${esc(x.k)}</th><td>${esc(x.v)}</td></tr>`).join('')}${p.spec&&!p.specs?.length?`<tr><th>Detail</th><td class="pre">${esc(p.spec)}</td></tr>`:''}</table>
+      ${p.box?.length?`<h3 class="boxh">Isi kotak</h3><ul class="boxl">${p.box.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
     </div>
     <div class="faq"><h2 class="sec" style="margin-top:0">Pertanyaan umum</h2>
-      <details open><summary>Apakah ${esc(p.m)} ini produk original?</summary><p>Ya. Produk dijual langsung oleh Sakkai Pro melalui toko resmi ini.</p></details>
+      ${(p.faq||[]).map((x,i)=>`<details${i?'':' open'}><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join('')}
+      <details${p.faq?.length?'':' open'}><summary>Apakah ${esc(p.m)} ini produk original?</summary><p>Ya. Produk dijual langsung oleh Sakkai Pro melalui toko resmi ini.</p></details>
       <details><summary>Berapa lama pengiriman?</summary><p>Tergantung kurir dan kota tujuan. Estimasi tampil di halaman checkout sebelum Anda membayar.</p></details>
       <details><summary>Bagaimana cara klaim garansi?</summary><p>Hubungi admin lewat WhatsApp dengan menyebutkan nomor pesanan dan kode model.</p></details>
     </div>
@@ -214,7 +221,12 @@ function vProduct(slug){
   <h2 class="sec">Produk terkait</h2><div class="grid">${rel.map(card).join('')}</div>
   <div class="mbar"><button class="btn wa ic" data-wa="${esc(p.m)}" aria-label="Tanya via WhatsApp"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.8s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.7 1.2 1.5 1.9 1 .9 1.9 1.2 2.2 1.3.3.1.4.1.6-.1l.8-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.4z"/></svg></button><button class="btn pri grow" id="addCart2" ${p.stock?"":"disabled"}>Tambah ke keranjang</button></div>`;
 }
+const gallery=p=>[p.photo,...(p.gallery||[])].filter(Boolean)
 function afterProduct(slug){
+  document.querySelectorAll('.thumbs button').forEach(b=>b.onclick=()=>{
+    const img=$('#gal img');if(img)img.src=b.dataset.img
+    document.querySelectorAll('.thumbs button').forEach(x=>x.classList.toggle('on',x===b))
+  });
   const q=$('#qty');document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{q.value=Math.max(1,(+q.value||1)+(+b.dataset.q))});
   $('#addCart').onclick=()=>addToCart(decodeURIComponent(slug),Math.max(1,+q.value||1));
   $('#addCart2').onclick=()=>$('#addCart').click();
@@ -346,7 +358,7 @@ function auth(admin=false){
  <label>${admin?'Nama pengguna':'Email'}<input name="email" autocomplete="username" required ${admin?'value="admin" readonly':'type="email"'}></label>
  <label>Kata sandi<input name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
  ${admin?'<label>Kode 2FA (jika aktif)<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>':''}
- <button class="btn pri" value="login">Masuk</button>${admin?'':'<button class="btn out" value="register">Buat akun baru</button>'}<output></output></form>`
+ <button class="btn pri" value="login">Masuk</button>${admin?'':'<button class="btn out" value="register">Buat akun baru</button> <a class="forgot" href="/akun/lupa-sandi">Lupa kata sandi?</a>'}<output></output></form>`
 }
 function bindAuth(){
  const f=$('#auth')
@@ -356,6 +368,33 @@ async function logout(){await api('logout');location.reload()}
 function vAccount(){
  return `<h1 class="pg-h1">Akun saya</h1>${user?`<div class="row">${esc(user)} ${user==='admin'?'<a class="btn out" href="/admin">Panel admin</a>':''}<button class="btn out" id="logout">Keluar</button></div><h2 class="sec">Riwayat pesanan</h2><div id="history"></div>`:auth()}`
 }
+function vForgot(){
+ setMeta('Lupa kata sandi | Sakkai Pro')
+ return `<div class="crumb"><a href="/">Beranda</a> / <a href="/akun">Akun</a> / Lupa kata sandi</div><h1 class="pg-h1">Lupa kata sandi</h1>
+ <form class="box fields" id="forgotF"><p>Masukkan email akun Anda. Kami kirim tautan untuk membuat kata sandi baru, berlaku 1 jam.</p>
+ <label>Email<input name="email" type="email" autocomplete="email" required></label><button class="btn pri" id="save">Kirim tautan</button><output></output></form>`
+}
+function afterForgot(){
+ const f=$('#forgotF')
+ f.onsubmit=async e=>{e.preventDefault();const out=$('output',f);$('#save',f).disabled=true
+  try{const r=await api('forgot',Object.fromEntries(new FormData(f)))
+   out.textContent=r.mail?'Jika email itu terdaftar, tautan sudah dikirim. Cek kotak masuk dan folder spam.':'Pengiriman email belum aktif. Hubungi admin lewat WhatsApp untuk mengatur ulang kata sandi.'}
+  catch(err){out.textContent=err.message;$('#save',f).disabled=false}}
+}
+function vReset(){
+ setMeta('Buat kata sandi baru | Sakkai Pro')
+ return `<div class="crumb"><a href="/">Beranda</a> / <a href="/akun">Akun</a> / Kata sandi baru</div><h1 class="pg-h1">Buat kata sandi baru</h1>
+ <form class="box fields" id="resetF"><label>Kata sandi baru<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+ <label>Ulangi kata sandi<input name="again" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><button class="btn pri" id="save">Simpan kata sandi</button><output></output></form>`
+}
+function afterReset(token){
+ history.replaceState(null,'','/akun/atur-sandi')
+ const f=$('#resetF')
+ f.onsubmit=async e=>{e.preventDefault();const out=$('output',f),d=Object.fromEntries(new FormData(f))
+  if(d.password!==d.again){out.textContent='Kedua kata sandi tidak sama.';return}
+  try{await api('reset',{token,password:d.password});f.innerHTML='<p>Kata sandi sudah diganti. <a href="/akun"><u>Masuk dengan kata sandi baru</u></a>.</p>'}
+  catch(err){out.textContent=err.message}}
+}
 async function afterAccount(){
  if(!user)return bindAuth()
  $('#logout').onclick=logout
@@ -363,7 +402,7 @@ async function afterAccount(){
  try{el.innerHTML=(await api('history')).map(o=>receipt(o)).join('')||'Belum ada pesanan dari akun ini.'}catch(e){el.textContent=e.message}
 }
 function vInfo(k){
- const info={kontak:['Kontak',settings.contact||'Sakkai Pro Indonesia'],garansi:['Garansi & Retur',settings.returns],pengiriman:['Info pengiriman',bite?'Cek tarif Biteship menggunakan kode pos tujuan saat checkout.':'Ongkir dihitung dari berat paket dan kota tujuan. Kota yang tersedia: '+Object.keys(CITIES).join(', ')+'.'],privasi:['Privasi','Toko menyimpan data kontak, alamat, dan riwayat belanja untuk memproses pesanan dan pengiriman. Saat layanan aktif, data yang diperlukan untuk pembayaran, pengiriman dan pemberitahuan diteruskan ke Midtrans, Biteship dan Gmail. Keranjang tersimpan di perangkat Anda. Hubungi toko untuk pertanyaan terkait data Anda.']}
+ const info={kontak:['Kontak',settings.contact||'Sakkai Pro Indonesia'],garansi:['Garansi & Retur',settings.returns],pengiriman:['Info pengiriman',bite?'Cek tarif Biteship menggunakan kode pos tujuan saat checkout.':'Ongkir dihitung dari berat paket dan kota tujuan. Kota yang tersedia: '+Object.keys(CITIES).join(', ')+'.']}
  if(!Object.hasOwn(info,k))return vNotFound()
  const [title,body]=info[k]
  return `<h1 class="pg-h1">${title}</h1><div class="box"><p class="pre">${esc(body)}</p>${settings.wa?'<button class="btn wa" data-wa="">WhatsApp</button>':''}</div>`
@@ -402,8 +441,9 @@ const skArticle=()=>sk('sk-crumb')+sk('sk-h1','width:62%')+sk('sk-answer')+[96,8
 const skMissing=()=>`<div class="sk-box" style="margin-top:30px;height:64px"></div>`;
 const SKEL_TALL=['','semua','kategori','cari','produk','panduan','checkout','cek-pesanan'];
 function skeletonFor(pr){
+  if(pageAt())return `<div class="article">${skArticle()}</div>`;
   const n=cartLines().length;
-  if((pr[0]==='produk'&&!bySlug(pr[1]))||(pr[0]==='kategori'&&!Object.hasOwn(CATS,pr[1]??''))||(pr[0]==='panduan'&&!Object.hasOwn(ART,pr[1]??''))||(pr[0]==='info'&&!Object.hasOwn(INFO_TITLES,pr[1]??'')))return skMissing();
+  if((pr[0]==='produk'&&!bySlug(pr[1]))||(pr[0]==='kategori'&&!Object.hasOwn(CATS,pr[1]??''))||(pr[0]==='panduan'&&pr.length>1&&!Object.hasOwn(ART,pr[1]??''))||(pr[0]==='info'&&!Object.hasOwn(INFO_TITLES,pr[1]??'')))return skMissing();
   switch(pr[0]){
     case undefined:return `<div class="sk sk-hero dk">${sk('a dk2')}${sk('b dk2')}${sk('c dk2')}${sk('d dk2')}</div>${sk('sk-sec')}<div class="sk-chiprow">${Array.from({length:5},()=>sk()).join('')}</div>${sk('sk-sec')}${skShop(8)}`;
     case 'semua':case 'kategori':return skHead(true)+sk('sk-t','width:90px;margin:14px 0 16px')+skShop(8);
@@ -439,7 +479,9 @@ function route(instant){
     routeTimer=setTimeout(()=>route(true),SKEL_MS);return;
   }
   app.removeAttribute('aria-busy');
-  switch(pr[0]){
+  const fixed=pageAt();
+  if(fixed){setMeta(fixed.title+' | Sakkai Pro',fixed.desc);html=staticPage(fixed,settings.stores)}
+  else switch(pr[0]){
     case undefined:html=vHome();after=afterHome;break;
     case 'semua':html=vCategory(null);after=()=>afterCategory(null);break;
     case 'kategori':html=Object.hasOwn(CATS,pr[1])?vCategory(pr[1]):vNotFound();after=()=>Object.hasOwn(CATS,pr[1])&&afterCategory(pr[1]);break;
@@ -449,9 +491,12 @@ function route(instant){
     case 'checkout':html=vCheckout();after=afterCheckout;break;
     case 'admin':html='<div id="panel"></div>';after=()=>panel(ctx(),pr[1]);break;
     case 'cek-pesanan':html=vTrack(qs);after=afterTrack;break;
-    case 'panduan':html=Object.hasOwn(ART,pr[1]??'')?vArticle(ART[pr[1]]):vNotFound();break;
+    case 'panduan':html=pr.length===1?(setMeta('Panduan memilih | Sakkai Pro','Panduan dan perbandingan untuk memilih pompa, filter, lampu, dan aerator Sakkai Pro.'),guideList(ARTS)):Object.hasOwn(ART,pr[1]??'')?vArticle(ART[pr[1]]):vNotFound();break;
     case 'info':html=vInfo(pr[1]);break;
-    case 'akun':html=vAccount();after=afterAccount;break;
+    case 'akun':
+      if(pr[1]==='lupa-sandi'){html=vForgot();after=afterForgot;break}
+      if(pr[1]==='atur-sandi'){const token=qs.get('token')||'';html=vReset();after=()=>afterReset(token);break}
+      html=pr.length===1?vAccount():vNotFound();after=pr.length===1&&afterAccount;break;
     default:html=vNotFound();
   }
   app.innerHTML=html;after&&after();

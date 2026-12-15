@@ -127,7 +127,7 @@ async function deliver({to,title,body}){
  }finally{clearTimeout(timer);lines.close();socket.destroy()}
 }
 
-return {services,compatible,letter,deliver,rates,snap,signed,paymentStatus,shipment,
+return {services,url,compatible,letter,deliver,rates,snap,signed,paymentStatus,shipment,
  async testMail(){
    if(!services.gmail)fail('Aktifkan dan simpan Gmail terlebih dahulu.',400)
    try{await deliver({to:from,title:'Sakkai Pro - Tes Gmail',body:'Email uji berhasil diterima dari Sakkai Pro.'})}

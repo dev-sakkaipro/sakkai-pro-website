@@ -16,7 +16,7 @@ globalThis.fetch=async(url,opts)=>{
 tls.connect=({host,port})=>{
  const s=new Duplex({read(){},write(bytes,_,done){
  const line=bytes.toString().trim()
- if(line.startsWith('From:'))record({host,port,message:line.split('\r\n\r\n')[0]})
+ if(line.startsWith('From:'))record({host,port,message:line.split('\r\n\r\n')[0],body:line.split('\r\n\r\n')[1]?.replace(/\r\n\.$/,'')})
  const reply=line.startsWith('EHLO')?'250-hello\r\n250 AUTH PLAIN':line.startsWith('AUTH')?'235 ok':line==='DATA'?'354 ok':'250 ok'
  this.push(reply+'\r\n')
  done()

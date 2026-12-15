@@ -40,11 +40,13 @@ if(!get('shop'))atomic(()=>{
  atomic(()=>{
   if(!one("select 1 from docs where kind='category'"))for(const c of seed.categories)put('category',{...c,version:1},c.key)
   if(!one("select 1 from docs where kind='article'"))for(const a of seed.articles)put('article',{...a,version:1},a.slug)
+  for(const p of seed.pages)if(!get('page',p.key))put('page',{...p,version:1},p.key)
  })
 }
 const categories=()=>all("select body from docs where kind='category'").sort((a,b)=>a.order-b.order||a.key.localeCompare(b.key))
 const catMap=()=>Object.fromEntries(categories().map(c=>[c.key,c]))
 const visible=p=>!!p&&(p.status??'tampil')==='tampil'
+const pages=()=>all("select body from docs where kind='page'").sort((a,b)=>a.path.localeCompare(b.path))
 const articles=()=>all("select body from docs where kind='article'").filter(visible).sort((a,b)=>a.order-b.order)
 const profiles=setupProfiles({dir,get,put})
 const providers=profiles.forMode
@@ -123,6 +125,14 @@ function deleteCategory(b){
  check(!used,'Kategori masih dipakai '+used+' produk. Pindahkan produknya dulu.',409)
  run("delete from docs where kind='category' and id=?",key);return {ok:true}
 }
+// Fixed pages (Tentang Kami, FAQ, Toko resmi, Syarat, Privasi): their text is edited, their address is not.
+function savePage(b){
+ const p=get('page',str(b.key,30))
+ check(p,'Halaman tidak ditemukan.',404)
+ check(p.version===b.version,'Halaman berubah. Muat ulang.',409)
+ const out={...p,title:str(b.title,120),desc:str(b.desc,300),body:str(b.body,50000),version:p.version+1}
+ put('page',out,p.key);return out
+}
 function saveArticle(b){
  const slug=str(b.slug,80)
  check(/^[a-z0-9][a-z0-9-]{2,79}$/.test(slug),'Alamat artikel: huruf kecil, angka, dan tanda minus.')
@@ -163,6 +173,8 @@ function configure(b,shop){
  check(shop.version===b.version,'Muat ulang pengaturan.',409)
  const wa=str(b.wa,16,0),bank=str(b.bank,500,0),contact=str(b.contact,500,0),returns=str(b.returns,1000),live=b.live===true,notify=str(b.notify??'',120,0).toLowerCase()
  check(!notify||addressOK(notify),'Periksa email notifikasi admin.')
+ const stores={}
+ for(const k of Object.keys(MARKETS)){const v=str(b.stores?.[k]??'',300,0);check(!v||MARKETS[k].test(v),'Periksa link toko marketplace.');if(v)stores[k]=v}
  check(!wa||/^62\d{8,13}$/.test(wa),'Gunakan nomor WhatsApp berawalan 62.')
  if(live!==shop.live)check(!all('select body from orders').some(o=>o.status==='pending'),'Selesaikan atau batalkan pesanan yang menunggu pembayaran sebelum berganti mode.')
  const {services}=providers(live)
@@ -175,12 +187,39 @@ function configure(b,shop){
  check(Object.keys(cities).length>0)
  const couriers=shop.couriers.map((c,i)=>({...c,r:[0,...[1,2,3,4].map(z=>num(b.rates[i][z],10000000))]}))
  for(const z of Object.values(cities))check(couriers.some(c=>c.r[z]),'Setiap zona perlu kurir aktif.')
- put('shop',{wa,bank,contact,returns,live,cities,couriers,notify,version:shop.version+1})
+ put('shop',{wa,bank,contact,returns,live,cities,couriers,notify,stores,version:shop.version+1})
  return {ok:true}
 }
 const readOrder=id=>JSON.parse(one('select body from orders where id=?',str(id))?.body||'null')
 function save(o){run('update orders set body=? where id=?',JSON.stringify(o),o.id);return o}
 db.exec('CREATE TABLE IF NOT EXISTS mail(id TEXT PRIMARY KEY, payload TEXT, due INTEGER, attempts INTEGER)')
+db.exec('CREATE TABLE IF NOT EXISTS resets(id TEXT PRIMARY KEY, email TEXT, expiry INTEGER)')
+// Forgotten password: a one-hour link by email. The answer is the same whether or not the
+// address has an account, so the form cannot be used to find out who shops here.
+function forgot(b,shop,base){
+ const to=email(b.email)
+ const {services}=providers(shop.live)
+ if(services.gmail&&to!=='admin'&&one('select 1 from users where email=?',to)){
+  run('delete from resets where email=? or expiry<?',to,Date.now())
+  const token=random()
+  run('insert into resets values(?,?,?)',digest(token),to,Date.now()+3600000)
+  const link=base+'/akun/atur-sandi?token='+token
+  const title=(shop.live?'':'[UJI] ')+'Atur ulang kata sandi Sakkai Pro'
+  const body=[title,'','Buka tautan ini untuk membuat kata sandi baru. Tautan berlaku 1 jam dan hanya bisa dipakai sekali.',link,'',
+   'Abaikan email ini jika Anda tidak memintanya.','Sakkai Pro'].join('\r\n')
+  run('insert or ignore into mail values(?,?,?,0)','reset-'+digest(token).slice(0,24),JSON.stringify({live:shop.live,to,title,body}),Date.now())
+  setImmediate(sendQueue)
+ }
+ return {ok:true,mail:services.gmail}
+}
+function resetPassword(b){
+ const pass=b.password;check(typeof pass==='string'&&pass.length>=8&&pass.length<=128,'Gunakan 8–128 karakter.')
+ const row=one('select * from resets where id=? and expiry>?',digest(str(b.token,64,64)),Date.now())
+ check(row,'Tautan sudah kedaluwarsa atau sudah dipakai. Minta tautan baru.',410)
+ run('delete from resets where email=?',row.email)
+ account(row.email,pass)
+ return {ok:true}
+}
 function enqueue(o){
  const {services,letter}=providers(o.live)
  if(services.gmail){
@@ -194,7 +233,7 @@ function enqueue(o){
 function adminLetter(o,to){
  const what=o.status==='paid'?'Pembayaran diterima, siap dikemas':'Pesanan baru, menunggu pembayaran'
  const title=(o.live?'':'[UJI] ')+'[Admin] '+what+' - '+o.id
- const url=(process.env.STORE_URL||'').replace(/\/$/,'')
+ const url=providers(o.live).url
  const body=[title,'',...o.items.map(i=>i.card+' ('+i.sku+') x '+i.q),'Total Rp'+o.total.toLocaleString('id-ID')+' termasuk ongkir',
   'Kurir: '+o.courier,'Penerima: '+o.name+', '+o.hp,o.address+', '+o.city+(o.postal?' '+o.postal:''),'',
   url?url+'/admin/orders':'Buka panel admin, menu Pesanan.','Sakkai Pro'].join('\r\n')
@@ -363,8 +402,10 @@ async function api(path,b,req,res){
  if(path==='/api/store'){
  const {bank,...settings}=shop;settings.services=services
  const products=all("select body from docs where kind='product'")
- return {products:admin?products:products.filter(visible),categories:catMap(),articles:articles(),settings,user}
+ return {products:admin?products:products.filter(visible),categories:catMap(),articles:articles(),pages:pages(),settings,user}
  }
+ if(path==='/api/forgot'){limit(ip+'forgot',5);return forgot(b,shop,ownBase(shop.live))}
+ if(path==='/api/reset'){limit(ip+'reset',10);return atomic(()=>resetPassword(b))}
  if(path==='/api/logout'){run('delete from sessions where id=?',sid);cookie('',0);return {}}
  if(path==='/api/login'||path==='/api/register'){
  limit(ip+'login',20)
@@ -434,16 +475,19 @@ async function api(path,b,req,res){
   return save(o)
  }
  if(path==='/api/admin')return {shop,services,mail:one('select count(*) as count from mail').count,orders:all('select body from orders order by rowid desc'),
-  categories:categories(),articles:all("select body from docs where kind='article'").sort((a,b)=>a.order-b.order)}
+  categories:categories(),articles:all("select body from docs where kind='article'").sort((a,b)=>a.order-b.order),pages:pages()}
  if(path==='/api/category')return atomic(()=>saveCategory(b))
  if(path==='/api/category-delete')return atomic(()=>deleteCategory(b))
  if(path==='/api/article')return atomic(()=>saveArticle(b))
+ if(path==='/api/page')return atomic(()=>savePage(b))
  if(path==='/api/product')return atomic(()=>saveProduct(b))
  if(path==='/api/settings')return configure(b,shop)
  if(path==='/api/status')return atomic(()=>update(b))
  check(false,'Tidak ditemukan.',404)
 }
 const port=Number(process.env.PORT||3000),host=process.env.HOST||'127.0.0.1'
+// Links in emails use the shop's own address (STORE_URL), never the Host header of a request.
+const ownBase=live=>providers(live).url||'http://'+(host==='0.0.0.0'?'127.0.0.1':host)+':'+port
 createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
  res.setHeader('X-Content-Type-Options','nosniff')
@@ -488,9 +532,9 @@ createServer(async(req,res)=>{
   res.setHeader('Cache-Control','public, max-age=31536000, immutable')
   return res.end(readFileSync(dir+path))
  }
- const base=siteUrl(req)
+ const base=providers(get('shop').live).url||siteUrl(req)
  if(path==='/robots.txt'){res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(robots(base))}
- const data={products:all("select body from docs where kind='product'").filter(visible),cats:catMap(),articles:articles()}
+ const data={products:all("select body from docs where kind='product'").filter(visible),cats:catMap(),articles:articles(),pages:pages(),stores:get('shop').stores||{}}
  if(path==='/sitemap.xml'){res.setHeader('Content-Type','application/xml; charset=utf-8');return res.end(sitemap(base,data))}
  // Old order links (/pesanan/SP-…) open the order check page.
  const old=path.match(/^\/pesanan\/(SP-[A-F0-9]+)\/?$/)

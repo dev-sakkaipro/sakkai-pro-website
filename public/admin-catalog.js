@@ -1,5 +1,5 @@
 /* Admin: product form with photo upload, categories and articles (Konten). */
-import {article} from './markup.js'
+import {article,staticPage} from './markup.js'
 
 const STATUS={tampil:'Tampil',sembunyi:'Disembunyikan',arsip:'Arsip'}
 const DIALOG='<dialog><div class="row"><strong id="heading"></strong><button class="close" aria-label="Tutup">×</button></div><div id="detail"></div></dialog>'
@@ -165,10 +165,12 @@ const FORMAT=`## Judul bagian
 [teks](/produk/AA-501)   [teks](chat) = buka asisten
 [[bandingkan:AA-501,AA-502]] = tabel perbandingan`
 
-export function contentTab(work,{api,esc,P,CATS,articles}){
+export function contentTab(work,{api,esc,P,CATS,articles,pages,stores={}}){
  const {field,area,select}=helpers(esc)
- work.innerHTML=`<div class="row"><p class="muted">Artikel panduan tampil di beranda dan di /panduan sesuai urutan.</p><button class="btn pri" id="add">Tulis artikel</button></div>
- <div id="list">${articles.map(a=>`<button class="record"><span><b>${esc(a.title)}</b><small>/panduan/${esc(a.slug)}</small></span><span>${esc(a.kicker)}</span><span>${a.status==='tampil'?'Tampil':'Disembunyikan'}</span><strong>Edit ›</strong></button>`).join('')}</div>${DIALOG}`
+ work.innerHTML=`<h3>Halaman toko</h3><p class="muted">Teks dalam [kurung siku] adalah bagian yang masih harus diisi sebelum toko dibuka.</p>
+ <div id="pages">${pages.map(p=>`<button class="record page"><span><b>${esc(p.title)}</b><small>${esc(p.path)}</small></span><span>${/\[[^\]]+\]/.test(p.body.replace(/\[\[[^\]]*\]\]|\[[^\]]+\]\([^)]*\)/g,''))?'Perlu dilengkapi':'Lengkap'}</span><span></span><strong>Edit ›</strong></button>`).join('')}</div>
+ <div class="row" style="margin-top:28px"><h3 style="margin:0">Artikel panduan</h3><button class="btn pri" id="add">Tulis artikel</button></div>
+ <div id="list">${articles.map(a=>`<button class="record article-row"><span><b>${esc(a.title)}</b><small>/panduan/${esc(a.slug)}</small></span><span>${esc(a.kicker)}</span><span>${a.status==='tampil'?'Tampil':'Disembunyikan'}</span><strong>Edit ›</strong></button>`).join('')}</div>${DIALOG}`
  const dialog=work.querySelector('dialog'),detail=work.querySelector('#detail')
  dialog.classList.add('wide-dialog')
  work.querySelector('.close').onclick=()=>dialog.close()
@@ -197,6 +199,22 @@ export function contentTab(work,{api,esc,P,CATS,articles}){
   submitting(form,v=>api('article',{...v,wide:!!v.wide,order:+v.order,version:a.version||0}))
   dialog.showModal()
  }
- work.querySelectorAll('.record').forEach((b,i)=>b.onclick=()=>edit(articles[i]))
+ function editPage(pg){
+  work.querySelector('#heading').textContent=pg.title
+  detail.innerHTML=`<div class="writer"><form id="editor" class="fields">
+  <label>Judul halaman<input name="title" value="${esc(pg.title)}" required maxlength="120"></label>
+  ${area('desc','Deskripsi di Google (maksimal 300 huruf)',pg.desc,2)}
+  <label>Isi halaman<textarea name="body" rows="20" required>${esc(pg.body)}</textarea></label>
+  <details><summary>Cara menulis</summary><pre>${esc(FORMAT)}</pre></details>
+  ${saveRow()}</form><div class="preview" aria-label="Pratinjau"></div></div>`
+  const form=detail.querySelector('#editor'),preview=detail.querySelector('.preview')
+  const draw=()=>{preview.innerHTML=staticPage({...pg,...Object.fromEntries(new FormData(form))},stores)}
+  form.oninput=draw;draw()
+  preview.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()})
+  submitting(form,v=>api('page',{...v,key:pg.key,version:pg.version}))
+  dialog.showModal()
+ }
+ work.querySelectorAll('.record.page').forEach((b,i)=>b.onclick=()=>editPage(pages[i]))
+ work.querySelectorAll('.record.article-row').forEach((b,i)=>b.onclick=()=>edit(articles[i]))
  work.querySelector('#add').onclick=()=>edit()
 }
