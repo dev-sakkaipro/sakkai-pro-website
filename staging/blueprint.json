@@ -25,6 +25,26 @@
       }
     },
     {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "wordpress.org/plugins",
+        "slug": "midtrans-woocommerce"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "wordpress.org/plugins",
+        "slug": "biteship"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
       "step": "setSiteLanguage",
       "language": "id_ID"
     },

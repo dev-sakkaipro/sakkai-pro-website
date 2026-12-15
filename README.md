@@ -24,3 +24,4 @@ Versi uji berjalan di browser dan tidak tersimpan: setiap kali dibuka, situs dib
 - Hari 3: mu-plugin `wp-content/mu-plugins/sakkai-pro.php` (palet hitam, logo crest, favicon, teks Indonesia), halaman berbahasa Indonesia, beranda = katalog produk
 - Hari 3b: foto uji 29 produk dari Netlify (sementara, dari reseller)
 - Hari 3c: beranda dengan banner hitam, kolom pencarian, kategori, dan 8 produk pilihan
+- Hari 4 (mulai): plugin Midtrans dan Biteship terpasang di versi uji; kunci API diisi manual oleh Loope, tidak disimpan di repo
