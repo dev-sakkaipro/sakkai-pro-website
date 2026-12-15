@@ -1,0 +1,42 @@
+{
+  "$schema": "https://playground.wordpress.net/blueprint-schema.json",
+  "meta": {
+    "title": "Sakkai Pro - versi uji",
+    "author": "dev-sakkaipro"
+  },
+  "landingPage": "/wp-admin/admin.php?page=wc-settings",
+  "preferredVersions": { "php": "8.3", "wp": "latest" },
+  "features": { "networking": true },
+  "login": true,
+  "steps": [
+    { "step": "setSiteLanguage", "language": "id_ID" },
+    { "step": "installPlugin", "pluginData": { "resource": "wordpress.org/plugins", "slug": "woocommerce" }, "options": { "activate": true } },
+    { "step": "setSiteOptions", "options": {
+        "blogname": "Sakkai Pro",
+        "blogdescription": "Toko resmi perlengkapan akuarium dan kolam",
+        "timezone_string": "Asia/Jakarta",
+        "date_format": "j F Y",
+        "time_format": "H:i",
+        "WPLANG": "id_ID",
+        "permalink_structure": "/%postname%/",
+        "woocommerce_currency": "IDR",
+        "woocommerce_currency_pos": "left",
+        "woocommerce_price_thousand_sep": ".",
+        "woocommerce_price_decimal_sep": ",",
+        "woocommerce_price_num_decimals": "0",
+        "woocommerce_default_country": "ID:JK",
+        "woocommerce_allowed_countries": "specific",
+        "woocommerce_specific_allowed_countries": ["ID"],
+        "woocommerce_ship_to_countries": "specific",
+        "woocommerce_specific_ship_to_countries": ["ID"],
+        "woocommerce_weight_unit": "kg",
+        "woocommerce_dimension_unit": "cm",
+        "woocommerce_calc_taxes": "no",
+        "woocommerce_enable_guest_checkout": "yes",
+        "woocommerce_onboarding_profile": { "skipped": true },
+        "woocommerce_task_list_hidden": "yes",
+        "woocommerce_coming_soon": "no"
+    } },
+    { "step": "runPHP", "code": "<?php require '/wordpress/wp-load.php'; $cats = array('Pompa' => array('Pompa Celup','Power Head'), 'Filter' => array('Filter Gantung','Filter Internal','Filter Canister','Filter Atas & Sponge'), 'Lampu' => array('Lampu Aquascape'), 'Aerator' => array(), 'Media Filter' => array()); foreach ($cats as $parent => $children) { $p = term_exists($parent, 'product_cat'); if (!$p) { $p = wp_insert_term($parent, 'product_cat'); } $pid = is_array($p) ? $p['term_id'] : $p; foreach ($children as $c) { if (!term_exists($c, 'product_cat')) { wp_insert_term($c, 'product_cat', array('parent' => (int) $pid)); } } } flush_rewrite_rules();" }
+  ]
+}
