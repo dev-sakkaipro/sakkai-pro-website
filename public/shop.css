@@ -1,0 +1,68 @@
+#testbar{background:#202020;color:#ffebbe;padding:7px 12px;text-align:center;font-size:13px}
+body[data-route=admin] :is(.chatbtn,.chat,footer,nav.main){display:none}
+.fields:not(.row){display:grid;gap:16px;align-content:start}
+#auth{max-width:440px;margin:36px auto}
+.fields label{font-size:13px;font-weight:600;min-width:0}
+.fields :is(input:not([type=checkbox]),textarea,select){display:block;border:1px solid #d6d9db;background:white;width:100%;border-radius:9px;padding:11px;margin-top:5px;font-size:15px;font-weight:400;min-width:0}
+.fields textarea,.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;overflow-wrap:anywhere}
+.row.fields>*{flex:1}
+.row.fields :is(select,button){max-width:220px}
+.total{border-top:1px solid #ddd;padding-top:16px;font-size:18px}
+.log{font-size:13px;color:#63696e}
+.notice,.pill{padding:12px;border-radius:10px;background:#fff4cf;color:#6f4800}
+.pill{background:#e3f5ef;color:#13614c;font-size:13px;font-weight:600;padding:6px 12px}
+#panel{padding-bottom:70px}
+.metrics,.rates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.metrics div{background:#f4f5f6;border-radius:14px;padding:20px;color:#53595e;font-size:14px}
+.metrics b{display:block;font-size:clamp(18px,2vw,28px);color:#121212;letter-spacing:-.03em;margin-top:8px;overflow-wrap:anywhere}
+.metrics div:first-child,.metrics div:first-child b{background:#181818;color:white}
+.tabs{display:flex;gap:22px;border-bottom:1px solid #ddd;margin:22px 0}
+.tabs a{padding:10px 0;color:#555}
+.tabs .current{font-weight:700;border-bottom:3px solid black;color:black}
+.record{display:grid;grid-template-columns:2fr 1.4fr 1fr 1.2fr;text-align:left;gap:12px;align-items:center;background:white;border:0;border-bottom:1px solid #eee;width:100%;padding:16px 10px;overflow-wrap:anywhere}
+.record:hover{background:#f6f7f7}
+.record span:first-child{display:flex;align-items:center;gap:14px}
+.record img{width:42px;height:44px;object-fit:contain}
+.record strong{text-align:right;color:#13614c}
+.record small{display:block;color:#666}
+dialog{width:min(650px,95vw);max-height:90dvh;border:none;border-radius:18px;padding:24px;margin:auto}
+dialog::backdrop{background:#10172088}
+dialog .row:first-child{margin-top:0}
+.close{font-size:24px;background:#eee;border:0;width:38px;height:38px;border-radius:50%}
+.split{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wide{grid-column:1/-1}
+output,#coerr{color:#ae301b}
+@media(max-width:720px){
+.metrics,.record{grid-template-columns:1fr 1fr;font-size:13px}
+.metrics div{padding:12px}
+.split{grid-template-columns:1fr}
+.record span:nth-child(2){text-align:right}
+.rates{grid-template-columns:1fr 1fr}
+.tabs{gap:16px}
+.row.fields{flex-wrap:wrap}
+.row.fields>*{flex-basis:140px}
+}
+.links{display:flex;gap:16px;flex-wrap:wrap;margin:18px 0;font-size:13px;color:#485856}.links b{color:#12634b}#detail .fields{margin-bottom:15px}
+.tabs{overflow-x:auto}
+#connections{max-width:860px;margin:0 auto}
+.profilebar,.provider-title,.mailtools,.hook>div,.apply{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.modepick{display:flex;background:#eff1f2;border-radius:12px;padding:4px}
+.modepick button{background:transparent;border:0;padding:9px 17px;border-radius:9px;color:#53595d;font-weight:600}
+.modepick button[aria-pressed=true]{background:white;color:#111;box-shadow:0 1px 4px #0002}
+.profile-note,.profilebar .muted,.provider-title p,.hook span{font-size:14px;color:#616769}
+.profile-note{margin:14px 0 22px}
+.provider-title>div{flex:1;min-width:min(215px,100%)}
+.provider-title h3,.provider-title p{margin:0 0 4px}
+#connections .switch,#connections .remove{display:flex;align-items:center;gap:6px}
+#connections input[type=checkbox]{accent-color:#116d54;width:17px;height:17px}
+#connections .remove{font-weight:400;margin-top:10px;color:#934034}
+.hook{background:#f6f7f7;border-radius:10px;padding:14px}
+.hook code{overflow-wrap:anywhere;font-size:13px;flex:1;min-width:120px}
+.hook button{font-size:13px;min-height:34px;padding:5px 12px}
+.mailtools a{font-size:14px;text-decoration:underline}
+.apply{position:sticky;bottom:0;border-top:1px solid #e5e8e8;background:white;padding:14px 0;z-index:2}
+.apply output{color:#17634c;font-size:14px;flex:1;min-width:150px}
+.apply .problem{color:#ab2d1f}
+#connections button:disabled{opacity:.5;cursor:default}
+@media(max-width:550px){.tabs{font-size:13px;gap:13px}.apply button{width:100%}.profilebar{gap:8px}}

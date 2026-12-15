@@ -1,32 +1,53 @@
-# Sakkai Pro – website resmi (buatan sendiri)
+# Sakkai Pro v3
 
-Toko online resmi Sakkai Pro tanpa WordPress/WooCommerce: Next.js di Netlify,
-database dan login admin di Supabase, pembayaran Midtrans Snap, ongkir Biteship.
+**Open [Admin → Integrasi](http://127.0.0.1:3000/#/admin/integrations)** after starting the server. Configure Midtrans, Biteship and Gmail there. No `.env` file or restart is needed. See [INTEGRATIONS.md](INTEGRATIONS.md) for setup and upgrade instructions. The steps below describe the default manual mode.
 
-## Menjalankan di komputer
+Indonesian storefront, admin dashboard and SQLite backend. Use Node.js 24 or newer. There are no packages to install.
 
-```
-npm install
-npm run dev
-```
+## Start locally
 
-Lalu buka http://localhost:3000.
+1. Extract the entire ZIP to a writable folder. Install [Node.js](https://nodejs.org/) if needed.
+2. On Windows double-click `Start-Windows.cmd`. Alternatively open a terminal in the Sakkai folder and run `npm start`.
+3. Copy the generated password from the first launch. Leave the terminal open. Visit [the store](http://127.0.0.1:3000/) and [the admin panel](http://127.0.0.1:3000/admin). Sign in as `admin`. Use a separate browser profile to test the customer experience.
+4. Press Ctrl+C to stop the server. Restart with the same command. To replace a lost admin password stop the server, run `npm run reset-admin` and save the new password. This signs out existing admin sessions.
 
-## Struktur
+## Test a purchase
 
-| Lokasi | Isi |
-| --- | --- |
-| `src/app/` | Halaman: beranda, produk, kategori, cari, keranjang |
-| `src/lib/katalog.ts` | Data produk sementara (dari `src/data/produk.json`) sampai Supabase siap |
-| `public/brand/` | Logo dan ikon |
-| `.env.example` | Daftar kunci rahasia; nilainya hanya di Netlify, tidak di repo |
-| `arsip/woocommerce-playground/` | Versi uji WooCommerce sebelumnya, tidak dipakai lagi |
+The store starts in **Mode uji**. Use fictional contact details. Test orders persist and use the same inventory as real orders. Never send money in test mode.
 
-## Tahapan
+- Add AA-501, open Keranjang, then Checkout. Enter a name, phone number, email and full address including postal code. Select Jakarta and JNE REG. With the original data one unit totals Rp110.000.
+- Click **Buat pesanan**. Keep your order number. Use **Cek Pesanan** with the number and checkout email to refresh status. Signed-in customers also have **Akun → Riwayat pesanan** for orders made while signed in.
+- In **Admin → Pesanan** open the order. Confirm payment, mark it packed, enter a tracking number, then mark delivered. In real use, verify payment in your bank before confirming. For unpaid orders, cancellation returns stock. Reservations stay in place until staff act.
+- Run `npm test` for an isolated API integration test with a temporary database.
 
-- [x] B1 kerangka: katalog 30 produk, kategori, pencarian kode model, halaman produk
-- [ ] B1 database Supabase
-- [ ] B3 keranjang dan checkout
-- [ ] B4 Midtrans Snap
-- [ ] B5 Biteship
-- [ ] B6 dashboard admin
+## Before opening for orders
+
+- Finish or cancel pending test orders. Review inventory again after any test purchases. Test orders remain labeled Uji. The summary counts orders from the selected mode only.
+- **Produk** lets you add products or edit price in rupiah, available quantity, weight in grams, name, category, photo URL and specifications. All 30 imported products begin with 10 units each. Prices and weights came from the sample. Set stock to zero to stop purchases. Verify descriptions, compatibility tips, photos and usage rights. One item, Super Bio Magic 500 gr, needs a photo. Change fixed hero artwork in public/images and editorial guides in public/store.js as needed.
+- In **Pengaturan**, enter the business WhatsApp number starting with 62, contact details, return policy and bank transfer instructions. Only enter payment details you intend to give customers. Check the city list and courier rates. Each city maps to one of four zones. Shipping costs the zone rate times the combined weight rounded up to the next kilogram. Zero disables a service in a zone. Delivery estimates are sample text in seed.json, imported at first start.
+- Review the privacy notice, policies and seller claims before publishing. Select **Terima pesanan asli** and save when ready. This activates your separate Produksi profile for new orders. Hosting is separate.
+- Payments use manual bank transfer. Customers can open WhatsApp to confirm. Staff book shipments separately and enter tracking numbers. Configure the providers to enable automated email, hosted payment and Biteship. Refund processing remains manual. The shopping assistant uses local rules.
+
+## Hosting and data
+
+Run a single Node process with persistent writable storage. Serve the app at the domain root through an HTTPS reverse proxy. Forward to 127.0.0.1:3000 on the same host. Set SECURE_COOKIE=1 when serving over HTTPS. Keep the data directory private. Configure request limits at the proxy. Built-in rate limits use the connecting address, which may be shared behind a proxy. Review limits for expected traffic.
+
+| Environment variable | Default |
+|---|---|
+| HOST | 127.0.0.1 |
+| PORT | 3000 |
+| DATA_DIR | data inside the app folder |
+| ADMIN_PASSWORD | Random on first start or reset. For hosting, supply a private 12–128 character value through your host's secret settings before initial startup. |
+| SECURE_COOKIE | 0 for local HTTP |
+
+The first start imports seed.json once. Later changes are stored in data/shop.sqlite. Back up the whole data directory with the server stopped, including integrations.key. Store the backup privately. Losing the key prevents recovery of saved integration profiles. To restore, stop the server and put the backed-up directory in place. Keep backups private. Orders contain customer contact details and addresses. Use the same DATA_DIR for password resets.
+
+## Source
+
+- public/index.html contains the original branding and responsive storefront styles.
+- public/store.js handles catalog, search, guides, cart, checkout, tracking and accounts.
+- public/admin.js and public/shop.css contain the management interface and additional styles.
+- server.js serves the frontend and JSON API, checks stock and totals, and records order history.
+- integrations.js stores encrypted integration profiles.
+- providers.js connects to Midtrans, Biteship and Gmail.
+- test.js exercises the API, including persistence across a restart.

@@ -1,0 +1,364 @@
+import {addressOK} from './providers.js'
+import {setupProfiles} from './integrations.js'
+import { createServer } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
+import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+process.chdir(fileURLToPath(new URL('.',import.meta.url)))
+const dir=process.env.DATA_DIR||'data', secure=process.env.SECURE_COOKIE==='1'
+mkdirSync(dir,{recursive:true,mode:0o700})
+const db=new DatabaseSync(dir+'/shop.sqlite')
+db.exec(`PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS docs(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id));
+CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,salt TEXT,hash BLOB);
+CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,email TEXT,expiry INTEGER);
+CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,owner TEXT,request TEXT UNIQUE,body TEXT);`)
+const run=(sql,...args)=>db.prepare(sql).run(...args)
+const one=(sql,...args)=>db.prepare(sql).get(...args)
+const get=(kind,id='main')=>JSON.parse(one('select body from docs where kind=? and id=?',kind,id)?.body||'null')
+const put=(kind,o,id='main')=>run('replace into docs values(?,?,?)',kind,id,JSON.stringify(o))
+const all=sql=>db.prepare(sql).all().map(x=>JSON.parse(x.body))
+const random=(n=32)=>randomBytes(n).toString('hex')
+const digest=s=>createHash('sha256').update(s).digest('hex')
+function atomic(fn){
+ db.exec('BEGIN IMMEDIATE')
+ try{const result=fn();db.exec('COMMIT');return result}
+ catch(e){db.exec('ROLLBACK');throw e}
+}
+if(!get('shop'))atomic(()=>{
+ const {products,cities,couriers}=JSON.parse(readFileSync('seed.json'))
+ for(const p of products)put('product',{...p,version:1},p.slug)
+ put('shop',{cities,couriers,wa:'',bank:'',contact:'',returns:'Hubungi toko dengan nomor pesanan dan foto produk untuk mengajukan retur.',live:false,version:1})
+})
+const profiles=setupProfiles({dir,get,put})
+const providers=profiles.forMode
+function account(email,password){
+ const salt=random()
+ run('insert or replace into users values(?,?,?)',email,salt,scryptSync(password,salt,64))
+ run('delete from sessions where email=?',email)
+}
+if(!one("select email from users where email='admin'")||process.argv[2]==='reset'){
+ const pass=process.env.ADMIN_PASSWORD||random(12)
+ if(pass.length<12||pass.length>128)throw Error('ADMIN_PASSWORD must be 12–128 characters')
+ account('admin',pass)
+ if(!process.env.ADMIN_PASSWORD)console.log('Admin password (save now):',pass)
+}
+if(process.argv[2]==='reset')process.exit()
+function check(ok,msg='Data tidak valid.',status=400){if(!ok)throw Object.assign(Error(msg),{status})}
+function str(v,max=150,min=1){check(typeof v==='string'&&v.trim().length>=min&&v.length<=max);return v.trim()}
+function num(v,max=1000000000,min=0){check(Number.isInteger(v)&&v>=min&&v<=max);return v}
+function email(v){v=str(v).toLowerCase();check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),'Periksa alamat email.');return v}
+const buckets=new Map()
+function limit(key,n){
+ let a=buckets.get(key)
+ if(!a||a.until<Date.now()){a={count:0,until:Date.now()+60000};buckets.set(key,a)}
+ check(++a.count<=n,'Terlalu banyak permintaan. Coba lagi dalam satu menit.',429)
+}
+setInterval(()=>{for(const [k,v] of buckets)if(v.until<Date.now())buckets.delete(k)
+ run('delete from sessions where expiry<?',Date.now())},60000).unref()
+function saveProduct(b){
+ const slug=str(b.slug,50)
+ check(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(slug),'Gunakan kode tanpa spasi.')
+ const p=get('product',slug)
+ check((p?.version||0)===b.version,'Produk berubah atau kode sudah ada. Muat ulang.',409)
+ check(['filter','pompa','lampu','media','aerator'].includes(b.c))
+ const photo=str(b.photo,500,0)
+ check(!photo||photo===p?.photo||/^https:\/\/[^\s"<>]+$/i.test(photo),'Gunakan URL foto HTTPS.')
+ const card=str(b.card,100),m=p?.m||slug
+ const product={...p,slug,m,sku:p?.sku||'SP-'+slug,card,title:p?.card===card?p.title:'Sakkai Pro '+card,t:p?.card===card?p.t:card,c:b.c,sub:str(b.sub,60),spec:str(b.spec,1500,0),photo,stock:num(b.stock,1000000),sim:num(b.sim,1e9,1),w:num(b.grams,100000,1)/1000,version:b.version+1}
+ put('product',product,slug)
+ return product
+}
+function configure(b,shop){
+ check(shop.version===b.version,'Muat ulang pengaturan.',409)
+ const wa=str(b.wa,16,0),bank=str(b.bank,500,0),contact=str(b.contact,500,0),returns=str(b.returns,1000),live=b.live===true
+ check(!wa||/^62\d{8,13}$/.test(wa),'Gunakan nomor WhatsApp berawalan 62.')
+ if(live!==shop.live)check(!all('select body from orders').some(o=>o.status==='pending'),'Selesaikan atau batalkan pesanan yang menunggu pembayaran sebelum berganti mode.')
+ const {services}=providers(live)
+ check(!live||((services.mid||bank)&&contact&&wa),'Lengkapi rekening, kontak, dan WhatsApp.')
+ const cities=Object.create(null)
+ for(const [name,zone] of Object.entries(b.cities||{})){
+ check(/^[\p{L} .'-]{2,60}$/u.test(name),'Periksa nama kota.')
+ cities[name]=num(zone,4,1)
+ }
+ check(Object.keys(cities).length>0)
+ const couriers=shop.couriers.map((c,i)=>({...c,r:[0,...[1,2,3,4].map(z=>num(b.rates[i][z],10000000))]}))
+ for(const z of Object.values(cities))check(couriers.some(c=>c.r[z]),'Setiap zona perlu kurir aktif.')
+ put('shop',{wa,bank,contact,returns,live,cities,couriers,version:shop.version+1})
+ return {ok:true}
+}
+const readOrder=id=>JSON.parse(one('select body from orders where id=?',str(id))?.body||'null')
+function save(o){run('update orders set body=? where id=?',JSON.stringify(o),o.id);return o}
+db.exec('CREATE TABLE IF NOT EXISTS mail(id TEXT PRIMARY KEY, payload TEXT, due INTEGER, attempts INTEGER)')
+function enqueue(o){
+ const {services,letter}=providers(o.live)
+ if(services.gmail){
+  run('insert or ignore into mail values(?,?,?,0)',o.id+'-'+o.status,JSON.stringify(letter(o)),Date.now())
+  setImmediate(sendQueue)
+ }
+}
+let busy=false
+async function sendQueue(){
+ if(busy)return
+ busy=true
+ try{
+  for(let i=0;i<10;i++){
+   const m=one("select * from mail where due<=? and json_extract(payload,'$.live') in (?,?) order by rowid limit 1",Date.now(),providers(false).services.gmail?0:-1,providers(true).services.gmail?1:-1)
+   if(!m)break
+   try{
+    const msg=JSON.parse(m.payload)
+    await providers(msg.live).deliver(msg)
+    run('delete from mail where id=?',m.id)
+   }catch{
+    run('update mail set attempts=attempts+1,due=? where id=?',Date.now()+Math.min(3600000,30000*2**m.attempts),m.id)
+    console.warn('Gmail delivery delayed',m.id)
+   }
+  }
+ }finally{busy=false}
+}
+setInterval(sendQueue,10000).unref()
+async function quote(b,shop){
+ const {services,rates}=providers(shop.live)
+ check(services.bite&&/^[1-9]\d{4}$/.test(String(b.postal)),'Masukkan kode pos 5 angka.')
+ check(Array.isArray(b.items)&&b.items.length&&b.items.length<=100)
+ const lines=b.items.map(({s,q})=>{
+  const p=get('product',str(s))
+  check(p&&p.stock>=num(q,99,1),'Periksa stok.')
+  return {card:p.card,price:p.sim,grams:Math.round(p.w*1000),q}
+ })
+ return rates(b.postal,lines)
+}
+const locks=new Map()
+function once(id,fn){
+ if(!locks.has(id))locks.set(id,Promise.resolve().then(fn).finally(()=>locks.delete(id)))
+ return locks.get(id)
+}
+async function startPayment(order){
+ if(!order.mid||order.status!=='pending'||order.payURL)return order
+ return once('pay'+order.id,async()=>{
+  const before=readOrder(order.id)
+  if(before.status!=='pending'||before.payURL)return before
+  before.paymentStarted=Date.now()
+  save(before)
+  const link=await providers(before.live).snap(before)
+  const o=readOrder(order.id)
+  if(o.status==='pending'){o.payURL=link;save(o)}
+  return o
+ })
+}
+async function verify(o){
+ if(!o.mid||o.status!=='pending')return o
+ return once('verify'+o.id,async()=>{
+  const status=await providers(o.live).paymentStatus(o)
+  const current=readOrder(o.id)
+  if(locks.has('pay'+o.id)||current.paymentStarted!==o.paymentStarted)return current
+  return current.status==='pending'&&status!=='pending'?atomic(()=>update({id:o.id,status},true)):current
+ })
+}
+// Reconcile older orders even when the browser closes before a notification.
+let cursor=0,checking=false
+setInterval(async()=>{
+ if(checking||(!providers(true).services.mid&&!providers(false).services.mid))return
+ checking=true
+ try{
+  const rows=db.prepare("select rowid,body from orders where rowid>? and json_extract(body,'$.status')='pending' and json_extract(body,'$.mid')=1 order by rowid limit 8").all(cursor)
+  for(const row of rows){
+   cursor=row.rowid
+   const o=JSON.parse(row.body)
+   if(!providers(o.live).services.mid||Date.now()-o.created<60000)continue
+   try{await verify(o)}catch{console.warn('Midtrans status pending verification',o.id)}
+  }
+  if(rows.length<8)cursor=0
+ }finally{checking=false}
+},60000).unref()
+async function buy(b,user,shop){
+ const previous=one('select body from orders where request=?',str(b.request,36,36))
+ if(previous)return JSON.parse(previous.body)
+ const {services}=providers(shop.live)
+ const service=services.bite?(await quote(b,shop)).find(r=>r.id===b.courier):null
+ check(!services.bite||service,'Tarif berubah. Cek ongkir kembali.')
+ const o=atomic(()=>checkout(b,user,get('shop'),service))
+ try{return await startPayment(o)}catch{return readOrder(o.id)}
+}
+async function booking(id){
+ return once('ship'+id,async()=>{
+  const o=readOrder(id)
+  check(o?.service&&['packed','shipped'].includes(o.status),'Pesanan harus dikemas terlebih dahulu.')
+  check(!o.bookingStarted||o.booking,'Cek pesanan di dasbor Biteship sebelum mencoba lagi.',409)
+  const {services,shipment}=providers(o.live)
+  check(services.bite)
+  if(!o.booking){o.bookingStarted=true;save(o)}
+  const data=await shipment(o)
+  check(data.id,'Periksa hasil pemesanan di Biteship.')
+  return atomic(()=>{
+   const current=readOrder(id)
+   current.booking=String(data.id)
+   current.shippingStatus=String(data.status||'confirmed')
+   if(data.courier?.waybill_id)current.resi=String(data.courier.waybill_id)
+   save(current)
+   if(current.status==='packed'&&current.resi&&['picked','in_transit','dropping_off','delivered'].includes(data.status))
+    update({id,status:'shipped',resi:current.resi},true)
+   if(readOrder(id).status==='shipped'&&data.status==='delivered')update({id,status:'done'},true)
+   return readOrder(id)
+  })
+ })
+}
+
+function checkout(b,user,shop,service){
+ const {services}=providers(shop.live)
+ const request=str(b.request,36,36)
+ const prior=one('select body from orders where request=?',request)
+ if(prior)return JSON.parse(prior.body)
+ check(b.version===shop.version,'Pengaturan toko berubah. Muat ulang.',409)
+ const name=str(b.name,100,2),hp=str(b.hp,24).replace(/[ -]/g,''),address=str(b.address,500,8),city=str(b.city)
+ check(/^\+?\d{9,16}$/.test(hp),'Periksa nomor HP.')
+ const z=shop.cities[city],c=shop.couriers.find(c=>c.id===b.courier)
+ check(service||c?.r[z]>0,'Pilih kurir dan kota.')
+ check(Array.isArray(b.items)&&b.items.length&&b.items.length<=100)
+ let sub=0,g=0
+ const seen=new Set()
+ const items=b.items.map(({s,q})=>{
+  const p=get('product',str(s));num(q,99,1)
+  check(p&&!seen.has(s)&&p.stock>=q,'Stok tidak cukup. Periksa keranjang.',409)
+  seen.add(s);p.stock-=q;p.version++;put('product',p,s)
+  sub+=p.sim*q;g+=Math.round(p.w*1000)*q
+  return {s,q,card:p.card,sku:p.sku,price:p.sim,grams:Math.round(p.w*1000)}
+ })
+ const ship=service?.price??c.r[z]*Math.ceil(g/1000),total=sub+ship
+ check(b.total===total,'Harga berubah. Muat ulang sebelum melanjutkan.',409)
+ const id='SP-'+random(7).toUpperCase(),created=Date.now()
+ check(addressOK(email(b.email)),'Periksa email.')
+ const order={id,mid:services.mid,service,postal:service?String(b.postal):'',created,items,sub,ship,total,name,hp,address,city,email:email(b.email),courier:service?.n??c.n,eta:service?.eta??c.e[z],live:shop.live,bank:shop.live&&!services.mid?shop.bank:'',status:'pending',history:[{time:created,status:'pending'}]}
+ run('insert into orders values(?,?,?,?)',id,user,request,JSON.stringify(order))
+ enqueue(order);return order
+}
+function update(b,verified=false){
+ const o=JSON.parse(one('select body from orders where id=?',str(b.id))?.body||'null')
+ const next={pending:['paid','cancelled'],paid:['packed'],packed:['shipped'],shipped:['done']}
+ check(o&&next[o.status]?.includes(b.status),'Status sudah berubah.',409)
+ if(!verified){
+  check(!(o.mid&&o.status==='pending'),'Periksa pembayaran via Midtrans.')
+  check(!(o.service&&o.status==='packed'&&(!o.booking||!o.resi||b.resi!==o.resi)),'Periksa resi Biteship.')
+ }
+ if(b.status==='shipped')o.resi=str(b.resi,80,3)
+ if(b.status==='cancelled')for(const {s,q} of o.items){
+ const p=get('product',s);p.stock+=q;p.version++;put('product',p,s)
+ }
+ o.status=b.status;o.history.push({time:Date.now(),status:o.status})
+ run('update orders set body=? where id=?',JSON.stringify(o),o.id)
+ enqueue(o);return o
+}
+async function api(path,b,req,res){
+ const sid=digest(req.headers.cookie?.match(/(?:^|; *)sp=([a-f0-9]+)/)?.[1]||'')
+ const user=one('select email from sessions where id=? and expiry>?',sid,Date.now())?.email||null
+ const admin=user==='admin',shop=get('shop')
+ const {services}=providers(shop.live)
+ const cookie=(v,age)=>res.setHeader('Set-Cookie','sp='+v+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+age+(secure?'; Secure':''))
+ const ip=req.socket.remoteAddress
+ if(path==='/api/store'){
+ const {bank,...settings}=shop;settings.services=services
+ return {products:all("select body from docs where kind='product'"),settings,user}
+ }
+ if(path==='/api/logout'){run('delete from sessions where id=?',sid);cookie('',0);return {}}
+ if(path==='/api/login'||path==='/api/register'){
+ limit(ip+'login',20)
+ const id=b.email==='admin'&&path==='/api/login'?'admin':email(b.email)
+ const pass=b.password;check(typeof pass==='string'&&pass.length>=8&&pass.length<=128,'Gunakan 8–128 karakter.')
+ const u=one('select * from users where email=?',id)
+ if(path==='/api/register'){check(!u,'Email sudah terdaftar.');account(id,pass)}
+ else check(u&&timingSafeEqual(scryptSync(pass,u.salt,64),u.hash),'Akun atau kata sandi salah.',401)
+ const token=random(),age=id==='admin'?28800:604800
+ run('delete from sessions where id=?',sid)
+ run('insert into sessions values(?,?,?)',digest(token),id,Date.now()+age*1000);cookie(token,age)
+ return {user:id}
+ }
+ if(path==='/api/rates'){limit(ip+'quote',30);return quote(b,shop)}
+ if(path==='/api/checkout'){limit(ip+'buy',30);return buy(b,user,shop)}
+ if(path==='/api/track'){
+ limit(ip+'track',60)
+ const row=one('select * from orders where id=?',str(b.id).toUpperCase())
+ const o=JSON.parse(row?.body||'null')
+ check(o&&(admin||(user&&row.owner===user)||o.email===String(b.email).trim().toLowerCase()),'Nomor pesanan atau email tidak cocok.',404)
+ if(o.mid&&o.status==='pending'){
+  if(!o.payURL)try{const current=await verify(o);return await startPayment(current)}catch{return o}
+  try{return await verify(o)}catch{return o}
+ }
+ return o
+ }
+ check(user,'Silakan masuk.',401)
+ if(path==='/api/history')return db.prepare('select body from orders where owner=? order by rowid desc').all(user).map(r=>JSON.parse(r.body))
+ check(admin,'Khusus admin.',403)
+ if(path==='/api/integrations'){
+  return {version:shop.version,active:shop.live,profiles:[profiles.summary(false),profiles.summary(true)]}
+ }
+ if(path==='/api/integrations/save'){
+  check(shop.version===b.version,'Pengaturan berubah. Muat ulang halaman.',409)
+  const next=profiles.prepare(b)
+  const activeOrders=all('select body from orders').filter(o=>o.live===b.live&&!['cancelled','done'].includes(o.status))
+  check(next.services.mid||!activeOrders.some(o=>o.mid&&o.status==='pending'),'Selesaikan pembayaran Midtrans yang tertunda sebelum menonaktifkan layanan.',409)
+  check(next.services.bite||!activeOrders.some(o=>o.service),'Selesaikan pesanan Biteship sebelum menonaktifkan layanan.',409)
+  check(!shop.live||!b.live||next.services.mid||shop.bank,'Lengkapi rekening di Pengaturan sebelum beralih ke transfer manual.')
+  atomic(()=>{next.persist();put('shop',{...shop,version:shop.version+1})})
+  next.activate()
+  setImmediate(sendQueue)
+  return {ok:true}
+ }
+ if(path==='/api/integrations/test-mail'){
+  check(typeof b.live==='boolean'&&shop.version===b.version,'Muat ulang pengaturan.',409)
+  limit(ip+'mailtest',3)
+  return providers(b.live).testMail()
+ }
+ if(path==='/api/verify'){const o=readOrder(b.id);check(o?.mid);return verify(o)}
+ if(path==='/api/book')return booking(str(b.id))
+ if(path==='/api/reconcile'){
+  const o=readOrder(b.id)
+  check(o?.bookingStarted&&!o.booking&&o.status==='packed'&&!locks.has('ship'+o.id))
+  if(b.booking){
+   const external=await providers(o.live).shipment({...o,booking:str(b.booking)})
+   check(external.reference_id===o.id&&external.id===b.booking,'Referensi tidak sesuai.')
+   o.booking=b.booking
+  }else o.bookingStarted=false
+  return save(o)
+ }
+ if(path==='/api/admin')return {shop,services,mail:one('select count(*) as count from mail').count,orders:all('select body from orders order by rowid desc')}
+ if(path==='/api/product')return atomic(()=>saveProduct(b))
+ if(path==='/api/settings')return configure(b,shop)
+ if(path==='/api/status')return atomic(()=>update(b))
+ check(false,'Tidak ditemukan.',404)
+}
+const port=Number(process.env.PORT||3000),host=process.env.HOST||'127.0.0.1'
+createServer(async(req,res)=>{
+ res.setHeader('Cache-Control','no-store')
+ res.setHeader('X-Content-Type-Options','nosniff')
+ res.setHeader('Referrer-Policy','no-referrer')
+ res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+ try{
+ let path=req.url.split('?')[0]
+ if(path.startsWith('/api/')){
+ res.setHeader('Content-Type','application/json')
+ const hook=path==='/api/midtrans/notification'
+ check(req.method==='POST'&&(hook||(req.headers['content-type']==='application/json'&&req.headers['x-shop']==='1')),'Permintaan tidak valid.',403)
+ let size=0,chunks=[]
+ for await(const part of req){size+=part.length;check(size<65536);chunks.push(part)}
+ const b=JSON.parse(Buffer.concat(chunks));check(b&&typeof b==='object')
+ if(hook){
+  const o=readOrder(b.order_id)
+  check(o&&providers(o.live).signed(b),'Invalid notification',403)
+  check(o?.mid&&o.total===Number(b.gross_amount))
+  await verify(o)
+  return res.end('{"ok":true}')
+ }
+ return res.end(JSON.stringify(await api(path,b,req,res)))
+ }
+ if(path==='/admin'||path==='/admin/'){res.writeHead(302,{location:'/#/admin'});return res.end()}
+ if(path==='/')path='/index.html'
+ const mime={'/index.html':'text/html; charset=utf-8','/store.js':'text/javascript','/admin.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
+ check(mime,'Tidak ditemukan.',404)
+ res.setHeader('Content-Type',mime);res.end(readFileSync('public'+path))
+ }catch(e){
+ res.statusCode=e.status||((e instanceof SyntaxError||e instanceof TypeError)?400:500)
+ if(res.statusCode===500)console.error(e)
+ res.end(JSON.stringify({error:e.status?e.message:'Permintaan gagal. Periksa data Anda.'}))
+ }
+}).listen(port,host,()=>console.log('Sakkai Pro http://'+host+':'+port+'  /admin'))
