@@ -575,7 +575,7 @@ createServer(async(req,res)=>{
  }
  check(req.method==='GET'||req.method==='HEAD','Metode tidak didukung.',405)
  if(!indexing())res.setHeader('X-Robots-Tag','noindex, nofollow')
- const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/markup.js':'text/javascript','/admin-catalog.js':'text/javascript','/sheet.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
+ const mime={'/store.js':'text/javascript','/admin.js':'text/javascript','/catalog.js':'text/javascript','/markup.js':'text/javascript','/admin-catalog.js':'text/javascript','/admin-ui.js':'text/javascript','/sheet.js':'text/javascript','/shop.css':'text/css'}[path]||(/^\/images\/[\w+-]+\.webp$/.test(path)?'image/webp':null)
  if(mime){res.setHeader('Content-Type',mime);return res.end(readFileSync('public'+path))}
  const up=path.match(UPLOAD)
  if(up){

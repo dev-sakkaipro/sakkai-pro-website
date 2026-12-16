@@ -470,6 +470,8 @@ function route(instant){
   const qs=new URLSearchParams(location.search);const pr=location.pathname.split('/').filter(Boolean).map(x=>{try{return decodeURIComponent(x)}catch(e){return x}});
   const app=$('#app');let html,after;
   clearTimeout(routeTimer);
+  /* Inside the admin dashboard the sidebar stays; only the page area changes. */
+  if(pr[0]==='admin'&&$('#panel')?.dataset.shell){if(!location.hash)window.scrollTo(0,0);panel(ctx(),pr[1],pr[2]);return}
   const setRouteState=()=>{document.body.dataset.route=pr[0]||'beranda';document.body.classList.toggle('has-mbar',!!app.querySelector('.mbar'));};
   if(instant!==true){
     const tall=SKEL_TALL.includes(pr[0]||'')||(pr[0]==='keranjang'&&cartLines().length);
@@ -489,7 +491,7 @@ function route(instant){
     case 'cari':html=vSearch(qs.get('q')||'');break;
     case 'keranjang':html=vCart();after=afterCart;break;
     case 'checkout':html=vCheckout();after=afterCheckout;break;
-    case 'admin':html='<div id="panel"></div>';after=()=>panel(ctx(),pr[1]);break;
+    case 'admin':html='<div id="panel"></div>';after=()=>panel(ctx(),pr[1],pr[2]);break;
     case 'cek-pesanan':html=vTrack(qs);after=afterTrack;break;
     case 'panduan':html=pr.length===1?(setMeta('Panduan memilih | Sakkai Pro','Panduan dan perbandingan untuk memilih pompa, filter, lampu, dan aerator Sakkai Pro.'),guideList(ARTS)):Object.hasOwn(ART,pr[1]??'')?vArticle(ART[pr[1]]):vNotFound();break;
     case 'info':html=vInfo(pr[1]);break;

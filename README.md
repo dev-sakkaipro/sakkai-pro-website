@@ -1,6 +1,6 @@
 # Sakkai Pro v3
 
-**Open [Admin → Integrasi](http://127.0.0.1:3000/#/admin/integrations)** after starting the server. Configure Midtrans, Biteship and Gmail there. No `.env` file or restart is needed. See [INTEGRATIONS.md](INTEGRATIONS.md) for setup and upgrade instructions. The steps below describe the default manual mode.
+**Open [Admin → Integrasi](http://127.0.0.1:3000/admin/integrations)** after starting the server. Configure Midtrans, Biteship and Gmail there. No `.env` file or restart is needed. See [INTEGRATIONS.md](INTEGRATIONS.md) for setup and upgrade instructions. The steps below describe the default manual mode.
 
 Indonesian storefront, admin dashboard and SQLite backend. Use Node.js 24 or newer. There are no packages to install.
 
@@ -70,11 +70,15 @@ The shop's own Tokopedia, Shopee and TikTok Shop addresses go in **Pengaturan**.
 
 ## Admin menus
 
-- **Produk**: every product detail, status (Tampil, Disembunyikan, Arsip), the "checked by the owner" tick, main photo and up to 8 gallery photos. The toolbar has **Impor data**, **Foto massal** and **Unduh sheet produk** (see below). Photos are shrunk to 1600 px and converted to WebP in the browser, then uploaded (JPEG, PNG or WebP, at most 5 MB). They are stored in `DATA_DIR/uploads`, named by the SHA-256 of their content, so back up that folder with the database.
+The admin is a dashboard of its own: a dark menu on the left in four groups (Utama, Katalog, Konten, Toko), a top bar with the page title, its buttons and the Mode uji or Live label, and one address per page: `/admin` (Ringkasan), `/admin/orders`, `/admin/products`, `/admin/products/AA-501` (one product), `/admin/products/baru`, `/admin/categories`, `/admin/pages`, `/admin/guides`, `/admin/readiness`, `/admin/settings` and `/admin/integrations`. Old `/admin/content` links go to Halaman. On tablets the menu shows icons only, and on phones it opens from the ☰ button. The code is in `public/admin.js` (frame, Ringkasan, Pesanan, Pengaturan, Integrasi), `public/admin-catalog.js` (Produk, Kategori, Halaman, Panduan, Kesiapan and the sheet tools) and `public/admin-ui.js` (icons, labels, top bar); the styles are at the end of `public/shop.css`.
+
+- **Ringkasan**: money received, orders waiting for payment or shipping, low stock, the latest orders, products that need attention, readiness for going live and the state of Midtrans, Biteship and Gmail. The numbers next to Pesanan and Kesiapan in the menu count what still needs the admin.
+- **Pesanan**: a table with search and status filters; an order opens in a panel on the right with its status buttons. `/admin/orders?id=SP-…` opens one order directly.
+- **Produk**: a table with search, category and status filters. Each product opens on its own page with Dasar, Foto, Isi halaman produk, Pengiriman and Marketplace sections, the status and "checked by the owner" tick on the right, and a preview of the catalog card. The top bar has **Impor data**, **Foto massal** and **Unduh sheet produk** (see below). Photos are shrunk to 1600 px and converted to WebP in the browser, then uploaded (JPEG, PNG or WebP, at most 5 MB). They are stored in `DATA_DIR/uploads`, named by the SHA-256 of their content, so back up that folder with the database.
 - **Kategori**: add, rename, reorder; a category still used by a product cannot be deleted.
-- **Konten**: edit the fixed pages and write articles, both with a live preview. Pages that still contain words in square brackets show **Perlu dilengkapi**. New articles start hidden.
+- **Halaman** and **Panduan** (the Konten group): edit the fixed pages and write articles, both with a live preview. Pages that still contain words in square brackets show **Perlu dilengkapi**. New articles start hidden.
 - **Kesiapan**: what is still sample data or missing before taking real orders: products not checked by the owner, temporary reseller photos, missing descriptions, specifications and package sizes, draft pages, store links, contact, payment and email. One button hides every product the owner has not checked.
-- **Pengaturan**: besides contact, bank and rates, an admin email that receives "new order" and "payment received" messages (needs Gmail in Integrasi), and the official marketplace store links.
+- **Pengaturan**: one form in sections (Kontak toko, Pembayaran, Pengiriman, Toko marketplace, Garansi dan retur, Mode toko). Besides contact, bank and rates, an admin email that receives "new order" and "payment received" messages (needs Gmail in Integrasi), and the official marketplace store links.
 
 ## Product data from sheets
 

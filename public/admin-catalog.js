@@ -1,9 +1,14 @@
-/* Admin: product form with photo upload, categories and articles (Konten). */
+/* Admin pages for the catalog and content: Produk (table and full-page editor), Kategori,
+   Halaman, Panduan, Kesiapan, plus the sheet import, sheet download and bulk photo tools. */
 import {article,staticPage} from './markup.js'
 import {readSheet,parseText,records,writeXlsx} from './sheet.js'
+import {icon,st,PRODUCT_STATUS,visibility,checked,link,thumb,saving,sectionNav,bindSections,rowLinks} from './admin-ui.js'
 
-const STATUS={tampil:'Tampil',sembunyi:'Disembunyikan',arsip:'Arsip'}
-const DIALOG='<dialog><div class="row"><strong id="heading"></strong><button class="close" aria-label="Tutup">×</button></div><div id="detail"></div></dialog>'
+const dialog=(cls='')=>`<dialog class="adm-dialog ${cls}"><div class="adm-sh"><strong id="heading"></strong><button type="button" class="adm-ico close" aria-label="Tutup">${icon('close')}</button></div><div id="detail"></div></dialog>`
+// Rows with data-i open their item on click or Enter.
+function openRows(scope,open){
+ scope.querySelectorAll('tr[data-i]').forEach(tr=>{tr.onclick=()=>open(+tr.dataset.i);tr.onkeydown=e=>{if(e.key==='Enter')open(+tr.dataset.i)}})
+}
 
 function helpers(esc){
  const field=(k,label,v='',options='')=>`<label>${label}<input name="${k}" value="${esc(v??'')}" ${options}></label>`
@@ -61,54 +66,137 @@ function parseFaq(s){
  })
 }
 
-export function productForm(detail,p,{api,esc,CATS}){
+const isShown=p=>(p.status??'tampil')==='tampil'
+
+/* Produk: table with search, category and status filters. The buttons for sheets and photos sit in the top bar. */
+export function productsTab({root,work,top,P,CATS,api,esc,fmt}){
+ const unchecked=P.filter(p=>isShown(p)&&!p.verified).length
+ top({title:'Produk',sub:`${P.length} produk, ${Object.keys(CATS).length} kategori`,actions:`<button type="button" class="btn out" id="import">${icon('upload')}Impor data</button>
+  <button type="button" class="btn out" id="photos">${icon('image')}Foto massal</button><button type="button" class="btn out" id="export">${icon('download')}Unduh sheet produk</button>
+  <a class="btn pri" href="/admin/products/baru">${icon('plus')}Tambah produk</a>`})
+ const cats=[['','Semua',P.length],...Object.entries(CATS).map(([k,v])=>[k,v.name,P.filter(p=>p.c===k).length])]
+ const statuses={'':'Semua status',unchecked:'Belum dicek owner',checked:'Dicek owner',...PRODUCT_STATUS}
+ work.innerHTML=`${unchecked?`<div class="adm-note">${icon('alert')}<span><b>${unchecked} produk yang tampil belum dicek owner.</b> Harga, stok, dan berat paketnya masih contoh. Unduh sheet produk, kirim ke owner, lalu impor hasilnya.</span>${link('/admin/readiness','Buka Kesiapan')}</div>`:''}
+ <section class="adm-card"><div class="adm-filters">
+  <label class="adm-search">${icon('search')}<input id="filter" type="search" placeholder="Cari nama, kode model, atau SKU" aria-label="Cari produk"></label>
+  <div class="adm-chips" id="chips">${cats.map(([k,v,n])=>`<button type="button" data-k="${esc(k)}" class="${k?'':'on'}">${esc(v)}<em>${n}</em></button>`).join('')}</div>
+  <select class="adm-select" id="status" aria-label="Saring status">${Object.entries(statuses).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
+  <div class="adm-tbox"><table class="atbl"><thead><tr><th scope="col">Produk</th><th scope="col">Kategori</th><th scope="col" class="num">Harga</th><th scope="col" class="num">Stok</th><th scope="col">Data</th><th scope="col">Status</th><th scope="col" class="num"><span class="sr">Aksi</span></th></tr></thead><tbody id="rows"></tbody></table></div>
+  <p class="adm-tfoot" id="count"></p></section>${dialog('wide-dialog')}`
+ const q=s=>work.querySelector(s),order=p=>CATS[p.c]?.order??99
+ const sorted=[...P].sort((a,b)=>order(a)-order(b)||a.slug.localeCompare(b.slug,'id',{numeric:true}))
+ let cat=''
+ const render=()=>{
+  const text=q('#filter').value.toLowerCase(),status=q('#status').value
+  const list=sorted.filter(p=>(!cat||p.c===cat)
+   &&(!status||(status==='unchecked'?!p.verified:status==='checked'?!!p.verified:(p.status||'tampil')===status))
+   &&(p.card+' '+p.slug+' '+(p.sku||'')+' '+(p.m||'')).toLowerCase().includes(text))
+  q('#rows').innerHTML=list.map(p=>`<tr class="go"><td><a class="adm-pc" href="/admin/products/${encodeURIComponent(p.slug)}">${thumb(p,esc)}<span><b>${esc(p.card)}</b><small class="mono">${esc(p.sku||p.slug)}</small></span></a></td>
+   <td>${esc(CATS[p.c]?.name||p.c)}</td><td class="num">${fmt(p.sim)}</td><td class="num${p.stock<=3?' low':''}" data-l="Stok">${p.stock}</td><td>${checked(p)}</td><td>${visibility(p)}</td>
+   <td class="num"><span class="adm-link">Edit</span></td></tr>`).join('')||'<tr><td colspan="7" class="adm-empty">Tidak ada produk yang cocok.</td></tr>'
+  q('#count').textContent=list.length+' dari '+P.length+' produk'
+  rowLinks(q('#rows'))
+ }
+ q('#filter').oninput=render
+ q('#status').onchange=render
+ q('#chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  cat=b.dataset.k
+  q('#chips').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))
+  render()
+ })
+ render()
+ const box=q('dialog'),detail=q('#detail')
+ q('.close').onclick=()=>box.close()
+ const open=(title,fill)=>{q('#heading').textContent=title;fill();box.showModal()}
+ root.querySelector('#import').onclick=()=>open('Impor data produk',()=>importForm(detail,{api,esc}))
+ root.querySelector('#photos').onclick=()=>open('Foto massal',()=>photosForm(detail,{api,esc,P}))
+ root.querySelector('#export').onclick=()=>downloadSheet(P,CATS)
+}
+
+/* Produk → one product on its own page (/admin/products/AA-501, or /admin/products/baru for a new one):
+   sections on the left, the form in the middle, status and a catalog preview on the right. */
+export function productEditor({root,work,top,P,CATS,api,esc,fmt},slug){
+ const isNew=slug==='baru',p=isNew?{}:P.find(x=>x.slug===slug)
+ const crumb=`<a href="/admin/products">Produk</a>${icon('next')}<span>${isNew?'Produk baru':esc(slug)}</span>`
+ if(!p){
+  top({title:'Produk tidak ditemukan',crumb})
+  work.innerHTML=`<div class="adm-card adm-empty">Tidak ada produk dengan kode ${esc(slug)}. ${link('/admin/products','Kembali ke daftar produk')}</div>`
+  return
+ }
  const {field,area,select}=helpers(esc)
  let gallery=[...(p.gallery||[])]
  const d=p.dims||{}
- detail.innerHTML=`<form id="editor" class="fields split">
- <h3 class="wide">Dasar</h3>
- ${field('slug','Kode produk',p.slug,p.slug?'readonly':'required pattern="[A-Za-z0-9_-]+"')}
- ${field('card','Nama produk',p.card,'required')}
- ${select('c','Kategori',Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v.name])),p.c)}
- ${field('sub','Jenis produk',p.sub,'required')}
- ${field('sim','Harga (Rp)',p.sim,'required type="number" min="1"')}
- ${field('stock','Stok tersedia',p.stock??0,'required type="number" min="0"')}
- ${field('grams','Berat (gram)',Math.round(p.w*1000)||'','required type="number" min="1"')}
- ${select('status','Status di toko',STATUS,p.status||'tampil')}
- <label class="wide check"><input type="checkbox" name="verified" ${p.verified?'checked':''}> Harga, stok, dan berat paket sudah dicek dengan owner${p.verifiedAt?' ('+esc(p.verifiedAt)+')':''}</label>
- ${p.source?`<p class="wide muted">Sumber data: ${esc(p.source)}</p>`:''}
- <h3 class="wide">Foto</h3>
- <div class="wide photo-main"><img id="mainPreview" alt="" ${p.photo?`src="${esc(p.photo)}"`:'hidden'}>
+ top({title:isNew?'Tambah produk':p.card,crumb,chips:isNew?'':`<span id="chipShow">${visibility(p)}</span><span id="chipCheck">${checked(p)}</span>`,
+  actions:`${isNew?'':`<a class="btn out" href="/produk/${encodeURIComponent(p.slug)}" target="_blank" rel="noopener">${icon('external')}Lihat di toko</a>`}
+  <a class="btn out" href="/admin/products">Batal</a><output id="saveMsg" role="status"></output>
+  <button class="btn pri" type="submit" form="editor" id="save">${icon('check')}${isNew?'Simpan produk':'Simpan perubahan'}</button>`})
+ const sec=(id,title,desc,body)=>`<section class="adm-card" id="${id}"><div class="adm-ch"><div><h2>${title}</h2>${desc?`<p>${desc}</p>`:''}</div></div><div class="adm-sec fields split">${body}</div></section>`
+ const parts=[['dasar','Dasar'],['foto','Foto'],['isi','Isi halaman produk'],['kirim','Pengiriman'],['market','Marketplace']]
+ work.innerHTML=`<div class="adm-edit">${sectionNav(parts)}<form id="editor" class="adm-form">
+ ${sec('dasar','Dasar','',
+  `<label class="wide">Nama produk<input name="card" value="${esc(p.card||'')}" required placeholder="Filter Gantung AA-501"></label>`
+  +field('slug','Kode produk (dipakai di alamat halaman)',p.slug,p.slug?'readonly':'required pattern="[A-Za-z0-9_-]+" placeholder="AA-501"')
+  +select('c','Kategori',Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v.name])),p.c)
+  +field('sub','Jenis produk',p.sub,'required placeholder="Filter Gantung"')
+  +field('sim','Harga jual (Rp)',p.sim,'required type="number" min="1"')
+  +field('stock','Stok tersedia',p.stock??0,'required type="number" min="0"'))}
+ ${sec('foto','Foto','Foto utama tampil di katalog. Galeri tampil di halaman produk, maksimal 8 foto.',
+  `<div class="wide photo-main"><img id="mainPreview" alt="" ${p.photo?`src="${esc(p.photo)}"`:'hidden'}>
   <div>${field('photo','Foto utama',p.photo,'placeholder="Unggah foto atau tempel URL https://"')}
-  <label class="btn out upl">Unggah foto utama<input type="file" id="mainFile" accept="image/jpeg,image/png,image/webp" hidden></label></div></div>
- <div class="wide"><b class="lbl">Galeri (maksimal 8 foto)</b><div id="gallery" class="gallery"></div>
-  <label class="btn out upl">Tambah foto galeri<input type="file" id="galFile" accept="image/jpeg,image/png,image/webp" multiple hidden></label> <output id="upmsg"></output></div>
- <h3 class="wide">Isi halaman produk</h3>
- ${area('short','Ringkasan (1 sampai 2 kalimat, tampil di kartu produk)',p.short,2)}
- ${area('desc','Deskripsi lengkap',p.desc,6)}
- ${area('specs','Spesifikasi, satu per baris: Nama: nilai',(p.specs||[]).map(x=>x.k+': '+x.v).join('\n'),5,'')}
- ${area('box','Isi kotak, satu per baris',(p.box||[]).join('\n'),5,'')}
- ${field('warranty','Garansi',p.warranty)}
- ${field('spec','Spesifikasi singkat (tabel perbandingan)',p.spec)}
- ${area('faq','FAQ produk: "T: pertanyaan" lalu "J: jawaban", pisahkan dengan baris kosong',(p.faq||[]).map(x=>'T: '+x.q+'\nJ: '+x.a).join('\n\n'),5)}
- <h3 class="wide">Pengiriman dan identitas</h3>
- <div class="wide rates">${field('dl','Panjang paket (cm)',d.l,'type="number" min="1" max="500"')}${field('dw','Lebar paket (cm)',d.w,'type="number" min="1" max="500"')}${field('dh','Tinggi paket (cm)',d.h,'type="number" min="1" max="500"')}${field('gtin','Barcode (EAN)',p.gtin,'inputmode="numeric" maxlength="14"')}</div>
- <h3 class="wide">Toko marketplace resmi</h3>
- ${field('tokopedia','Link Tokopedia',p.market?.tokopedia,'type="url" placeholder="https://www.tokopedia.com/..."')}
- ${field('shopee','Link Shopee',p.market?.shopee,'type="url" placeholder="https://shopee.co.id/..."')}
- ${field('tiktok','Link TikTok Shop',p.market?.tiktok,'type="url" placeholder="https://www.tiktok.com/..."')}
- ${saveRow()}</form>`
- const form=detail.querySelector('#editor'),q=s=>detail.querySelector(s)
+  <label class="btn out upl">${icon('upload')}Unggah foto utama<input type="file" id="mainFile" accept="image/jpeg,image/png,image/webp" hidden></label></div></div>
+  <div class="wide"><b class="lbl">Galeri</b><div id="gallery" class="gallery"></div>
+  <label class="btn out upl">${icon('plus')}Tambah foto galeri<input type="file" id="galFile" accept="image/jpeg,image/png,image/webp" multiple hidden></label> <output id="upmsg"></output></div>`)}
+ ${sec('isi','Isi halaman produk','',
+  area('short','Ringkasan (1 sampai 2 kalimat, tampil di kartu produk)',p.short,2)
+  +area('desc','Deskripsi lengkap',p.desc,6)
+  +area('specs','Spesifikasi, satu per baris: Nama: nilai',(p.specs||[]).map(x=>x.k+': '+x.v).join('\n'),5,'')
+  +area('box','Isi kotak, satu per baris',(p.box||[]).join('\n'),5,'')
+  +field('warranty','Garansi',p.warranty,'placeholder="Contoh: 3 bulan ganti unit"')
+  +field('spec','Spesifikasi singkat (tabel perbandingan)',p.spec)
+  +area('faq','Tanya jawab: "T: pertanyaan" lalu "J: jawaban", pisahkan dengan baris kosong',(p.faq||[]).map(x=>'T: '+x.q+'\nJ: '+x.a).join('\n\n'),5))}
+ ${sec('kirim','Pengiriman','Berat dan ukuran paket dipakai untuk menghitung ongkir.',
+  `<div class="wide rates">${field('grams','Berat paket (gram)',Math.round(p.w*1000)||'','required type="number" min="1"')}${field('dl','Panjang paket (cm)',d.l,'type="number" min="1" max="500"')}${field('dw','Lebar paket (cm)',d.w,'type="number" min="1" max="500"')}${field('dh','Tinggi paket (cm)',d.h,'type="number" min="1" max="500"')}</div>`
+  +field('gtin','Barcode (EAN)',p.gtin,'inputmode="numeric" maxlength="14"'))}
+ ${sec('market','Marketplace','Tombol beli di marketplace pada halaman produk.',
+  field('tokopedia','Link Tokopedia',p.market?.tokopedia,'type="url" placeholder="https://www.tokopedia.com/..."')
+  +field('shopee','Link Shopee',p.market?.shopee,'type="url" placeholder="https://shopee.co.id/..."')
+  +field('tiktok','Link TikTok Shop',p.market?.tiktok,'type="url" placeholder="https://www.tiktok.com/..."'))}
+ </form>
+ <aside class="adm-aside">
+  <section class="adm-card"><div class="adm-ch"><h2>Status</h2></div><div class="adm-sec fields">
+   <label>Status di toko<select name="status" form="editor">${Object.entries(PRODUCT_STATUS).map(([k,v])=>`<option value="${k}" ${k===(p.status||'tampil')?'selected':''}>${v}</option>`).join('')}</select></label>
+   <label class="check"><input type="checkbox" name="verified" form="editor" ${p.verified?'checked':''}> <span>Harga, stok, dan berat paket sudah dicek dengan owner${p.verifiedAt?' ('+esc(p.verifiedAt)+')':''}</span></label>
+   ${p.source?`<p class="muted adm-small">Sumber data: ${esc(p.source)}</p>`:''}
+  </div></section>
+  <section class="adm-card"><div class="adm-ch"><h2>Pratinjau di katalog</h2></div><div class="adm-prev">
+   <img id="pvImg" alt="" hidden><span class="adm-th none" id="pvNone">${icon('image')}</span>
+   <b id="pvName"></b><span id="pvPrice"></span><small id="pvStock"></small></div></section>
+ </aside></div>`
+ const form=work.querySelector('#editor'),q=s=>work.querySelector(s)
+ bindSections(work)
+ const preview=()=>{
+  const v=new FormData(form),photo=String(v.get('photo')||'').trim()
+  q('#pvName').textContent=v.get('card')||'Nama produk'
+  q('#pvPrice').textContent=+v.get('sim')?fmt(+v.get('sim')):'Harga belum diisi'
+  q('#pvStock').textContent='Stok '+(v.get('stock')||0)+(+v.get('grams')?', berat paket '+(+v.get('grams')/1000).toLocaleString('id-ID')+' kg':'')
+  q('#pvImg').hidden=!photo;q('#pvNone').hidden=!!photo
+  if(photo&&q('#pvImg').getAttribute('src')!==photo)q('#pvImg').src=photo
+  if(!isNew){
+   root.querySelector('#chipShow').innerHTML=visibility({status:v.get('status')})
+   root.querySelector('#chipCheck').innerHTML=checked({verified:!!v.get('verified')})
+  }
+ }
+ work.addEventListener('input',preview);work.addEventListener('change',preview)
  const drawGallery=()=>{
-  q('#gallery').innerHTML=gallery.map((u,i)=>`<figure><img src="${esc(u)}" alt=""><button type="button" data-i="${i}" aria-label="Hapus foto">×</button></figure>`).join('')||'<small>Belum ada foto galeri.</small>'
+  q('#gallery').innerHTML=gallery.map((u,i)=>`<figure><img src="${esc(u)}" alt=""><button type="button" data-i="${i}" aria-label="Hapus foto">×</button></figure>`).join('')||'<small class="muted">Belum ada foto galeri.</small>'
   q('#gallery').querySelectorAll('button').forEach(b=>b.onclick=()=>{gallery.splice(+b.dataset.i,1);drawGallery()})
  }
- drawGallery()
+ drawGallery();preview()
  q('[name=photo]').oninput=e=>{const img=q('#mainPreview');img.hidden=!e.target.value;img.src=e.target.value}
  q('#mainFile').onchange=async e=>{
   const f=e.target.files[0];if(!f)return
   q('#upmsg').textContent='Mengunggah…'
-  try{const url=await uploadImage(f);q('[name=photo]').value=url;q('#mainPreview').src=url;q('#mainPreview').hidden=false;q('#upmsg').textContent=''}
+  try{const url=await uploadImage(f);q('[name=photo]').value=url;q('#mainPreview').src=url;q('#mainPreview').hidden=false;q('#upmsg').textContent='';preview()}
   catch(err){q('#upmsg').textContent=err.message}
   e.target.value=''
  }
@@ -121,43 +209,44 @@ export function productForm(detail,p,{api,esc,CATS}){
   }
   e.target.value=''
  }
- submitting(form,v=>{
+ saving(root,form,v=>{
   const dims=[v.dl,v.dw,v.dh].some(x=>x)?{l:+v.dl,w:+v.dw,h:+v.dh}:null
   if(dims&&![dims.l,dims.w,dims.h].every(n=>Number.isInteger(n)&&n>0))throw Error('Isi ketiga ukuran paket, atau kosongkan semuanya.')
   return api('product',{slug:v.slug,card:v.card,c:v.c,sub:v.sub,sim:+v.sim,stock:+v.stock,grams:+v.grams,photo:v.photo.trim(),spec:v.spec,
    status:v.status,verified:!!v.verified,short:v.short,desc:v.desc,warranty:v.warranty,gtin:v.gtin.trim(),gallery,specs:parseSpecs(v.specs),box:lines(v.box),
    faq:parseFaq(v.faq),dims,market:{tokopedia:v.tokopedia.trim(),shopee:v.shopee.trim(),tiktok:v.tiktok.trim()},version:p.version||0})
- })
+ },()=>isNew?location.assign('/admin/products/'+encodeURIComponent(form.elements.slug.value.trim())):location.reload())
 }
-export const productBadge=p=>(p.status&&p.status!=='tampil'?`<small>${STATUS[p.status]}</small>`:'')+(p.verified?'':'<small class="unchecked">Belum dicek owner</small>')
-export const productStatuses=STATUS
 
-export function categoriesTab(work,{api,esc,P,categories}){
+/* Kategori: table; a category opens in a small window. */
+export function categoriesTab({root,work,top,api,esc,P,categories}){
  const {field,area}=helpers(esc)
  const count=k=>P.filter(p=>p.c===k).length
- work.innerHTML=`<div class="row"><p class="muted">Kategori tampil di menu toko sesuai urutan. Kategori yang masih dipakai produk tidak bisa dihapus.</p><button class="btn pri" id="add">Tambah kategori</button></div>
- <div id="list">${categories.map(c=>`<button class="record"><span><b>${esc(c.name)}</b><small>/kategori/${esc(c.key)}</small></span><span>Urutan ${c.order}</span><span>${count(c.key)} produk</span><strong>Edit ›</strong></button>`).join('')}</div>${DIALOG}`
- const dialog=work.querySelector('dialog'),detail=work.querySelector('#detail')
- work.querySelector('.close').onclick=()=>dialog.close()
+ top({title:'Kategori',sub:'Kategori tampil di menu toko sesuai urutan. Kategori yang masih dipakai produk tidak bisa dihapus.',actions:`<button type="button" class="btn pri" id="add">${icon('plus')}Tambah kategori</button>`})
+ work.innerHTML=`<section class="adm-card"><div class="adm-tbox"><table class="atbl"><thead><tr><th scope="col">Kategori</th><th scope="col">Judul halaman</th><th scope="col" class="num">Urutan</th><th scope="col" class="num">Produk</th><th scope="col" class="num"><span class="sr">Aksi</span></th></tr></thead><tbody>
+ ${categories.map((c,i)=>`<tr class="go" data-i="${i}" tabindex="0"><td><b>${esc(c.name)}</b><small class="mono">/kategori/${esc(c.key)}</small></td><td>${esc(c.title)}</td><td class="num">${c.order}</td><td class="num">${count(c.key)}</td><td class="num"><span class="adm-link">Edit</span></td></tr>`).join('')}
+ </tbody></table></div></section>${dialog()}`
+ const box=work.querySelector('dialog'),detail=work.querySelector('#detail')
+ work.querySelector('.close').onclick=()=>box.close()
  function edit(c={}){
   work.querySelector('#heading').textContent=c.name||'Tambah kategori'
   const removable=c.key&&!count(c.key)
-  detail.innerHTML=`<form id="editor" class="fields split">
+  detail.innerHTML=`<form id="catForm" class="fields split">
   ${field('key','Kode (dipakai di alamat)',c.key,c.key?'readonly':'required pattern="[a-z0-9][a-z0-9-]{1,29}" placeholder="misalnya heater"')}
   ${field('name','Nama di menu',c.name,'required maxlength="40"')}
   ${field('title','Judul halaman',c.title,'required maxlength="120"')}
   ${field('order','Urutan',c.order??(categories.length+1),'required type="number" min="0" max="999"')}
   ${area('desc','Deskripsi (tampil di halaman kategori dan Google)',c.desc,3)}
   ${saveRow(removable?'<button class="btn out" id="remove" type="button">Hapus kategori</button>':'')}</form>`
-  submitting(detail.querySelector('#editor'),v=>api('category',{...v,order:+v.order,version:c.version||0}))
+  submitting(detail.querySelector('#catForm'),v=>api('category',{...v,order:+v.order,version:c.version||0}))
   if(removable)detail.querySelector('#remove').onclick=async()=>{
    if(!confirm('Hapus kategori '+c.name+'?'))return
    try{await api('category-delete',{key:c.key});location.reload()}catch(err){detail.querySelector('output.result').textContent=err.message}
   }
-  dialog.showModal()
+  box.showModal()
  }
- work.querySelectorAll('.record').forEach((b,i)=>b.onclick=()=>edit(categories[i]))
- work.querySelector('#add').onclick=()=>edit()
+ openRows(work,i=>edit(categories[i]))
+ root.querySelector('#add').onclick=()=>edit()
 }
 
 const FORMAT=`## Judul bagian
@@ -168,18 +257,48 @@ const FORMAT=`## Judul bagian
 [teks](/produk/AA-501)   [teks](chat) = buka asisten
 [[bandingkan:AA-501,AA-502]] = tabel perbandingan`
 
-export function contentTab(work,{api,esc,P,CATS,articles,pages,stores={}}){
+/* Konten → Halaman: the shop's fixed pages (Tentang, FAQ, Syarat, Privasi, Toko resmi), each edited with a live preview. */
+export function pagesTab({work,top,api,esc,pages,shop}){
+ const {area}=helpers(esc),stores=shop.stores||{}
+ const todo=pages.filter(pg=>needsFilling(pg.body)).length
+ top({title:'Halaman',sub:todo?`${todo} dari ${pages.length} halaman masih berisi [isian] yang harus dilengkapi sebelum toko dibuka.`:`${pages.length} halaman, semuanya sudah diisi.`})
+ work.innerHTML=`<section class="adm-card"><div class="adm-tbox"><table class="atbl"><thead><tr><th scope="col">Halaman</th><th scope="col">Isi</th><th scope="col" class="num"><span class="sr">Aksi</span></th></tr></thead><tbody>
+ ${pages.map((pg,i)=>`<tr class="go" data-i="${i}" tabindex="0"><td><b>${esc(pg.title)}</b><small class="mono">${esc(pg.path)}</small></td><td>${needsFilling(pg.body)?st('y','Perlu dilengkapi'):st('g','Lengkap')}</td><td class="num"><span class="adm-link">Edit</span></td></tr>`).join('')}
+ </tbody></table></div></section>${dialog('wide-dialog')}`
+ const box=work.querySelector('dialog'),detail=work.querySelector('#detail')
+ work.querySelector('.close').onclick=()=>box.close()
+ function editPage(pg){
+  work.querySelector('#heading').textContent=pg.title
+  detail.innerHTML=`<div class="writer"><form id="pageForm" class="fields">
+  <label>Judul halaman<input name="title" value="${esc(pg.title)}" required maxlength="120"></label>
+  ${area('desc','Deskripsi di Google (maksimal 300 huruf)',pg.desc,2)}
+  <label>Isi halaman<textarea name="body" rows="20" required>${esc(pg.body)}</textarea></label>
+  <details><summary>Cara menulis</summary><pre>${esc(FORMAT)}</pre></details>
+  ${saveRow()}</form><div class="preview" aria-label="Pratinjau"></div></div>`
+  const form=detail.querySelector('#pageForm'),preview=detail.querySelector('.preview')
+  const draw=()=>{preview.innerHTML=staticPage({...pg,...Object.fromEntries(new FormData(form))},stores)}
+  form.oninput=draw;draw()
+  preview.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()})
+  submitting(form,v=>api('page',{...v,key:pg.key,version:pg.version}))
+  box.showModal()
+ }
+ openRows(work,i=>editPage(pages[i]))
+}
+
+/* Konten → Panduan: articles for /panduan and the home page, each edited with a live preview. */
+export function guidesTab({root,work,top,api,esc,P,CATS,articles}){
  const {field,area,select}=helpers(esc)
- work.innerHTML=`<h3>Halaman toko</h3><p class="muted">Teks dalam [kurung siku] adalah bagian yang masih harus diisi sebelum toko dibuka.</p>
- <div id="pages">${pages.map(p=>`<button class="record page"><span><b>${esc(p.title)}</b><small>${esc(p.path)}</small></span><span>${needsFilling(p.body)?'Perlu dilengkapi':'Lengkap'}</span><span></span><strong>Edit ›</strong></button>`).join('')}</div>
- <div class="row" style="margin-top:28px"><h3 style="margin:0">Artikel panduan</h3><button class="btn pri" id="add">Tulis artikel</button></div>
- <div id="list">${articles.map(a=>`<button class="record article-row"><span><b>${esc(a.title)}</b><small>/panduan/${esc(a.slug)}</small></span><span>${esc(a.kicker)}</span><span>${a.status==='tampil'?'Tampil':'Disembunyikan'}</span><strong>Edit ›</strong></button>`).join('')}</div>${DIALOG}`
- const dialog=work.querySelector('dialog'),detail=work.querySelector('#detail')
- dialog.classList.add('wide-dialog')
- work.querySelector('.close').onclick=()=>dialog.close()
+ const showing=articles.filter(a=>a.status==='tampil').length
+ top({title:'Panduan',sub:`${articles.length} artikel, ${showing} tampil di /panduan dan beranda.`,actions:`<button type="button" class="btn pri" id="add">${icon('plus')}Tulis artikel</button>`})
+ work.innerHTML=`<section class="adm-card"><div class="adm-tbox"><table class="atbl"><thead><tr><th scope="col">Artikel</th><th scope="col">Label</th><th scope="col" class="num">Urutan</th><th scope="col">Status</th><th scope="col" class="num"><span class="sr">Aksi</span></th></tr></thead><tbody>
+ ${articles.map((a,i)=>`<tr class="go" data-i="${i}" tabindex="0"><td><b>${esc(a.title)}</b><small class="mono">/panduan/${esc(a.slug)}</small></td><td>${esc(a.kicker)}</td><td class="num">${a.order}</td><td>${a.status==='tampil'?st('g','Tampil'):st('n','Disembunyikan')}</td><td class="num"><span class="adm-link">Edit</span></td></tr>`).join('')
+  ||'<tr><td colspan="5" class="adm-empty">Belum ada artikel.</td></tr>'}
+ </tbody></table></div></section>${dialog('wide-dialog')}`
+ const box=work.querySelector('dialog'),detail=work.querySelector('#detail')
+ work.querySelector('.close').onclick=()=>box.close()
  function edit(a={}){
   work.querySelector('#heading').textContent=a.title||'Artikel baru'
-  detail.innerHTML=`<div class="writer"><form id="editor" class="fields split">
+  detail.innerHTML=`<div class="writer"><form id="articleForm" class="fields split">
   ${field('slug','Alamat /panduan/…',a.slug,a.slug?'readonly':'required pattern="[a-z0-9][a-z0-9-]{2,79}" placeholder="filter-akuarium-30-cm"')}
   ${select('status','Status',{tampil:'Tampil',sembunyi:'Disembunyikan'},a.status||'sembunyi')}
   <label class="wide">Judul artikel<input name="title" value="${esc(a.title||'')}" required maxlength="120"></label>
@@ -191,35 +310,19 @@ export function contentTab(work,{api,esc,P,CATS,articles,pages,stores={}}){
   <label class="wide">Teks kartu beranda<input name="teaser" value="${esc(a.teaser||'')}" required maxlength="200"></label>
   ${field('crumb','Label jejak halaman',a.crumb||'Panduan','required maxlength="40"')}
   ${select('cat','Kategori terkait',{'':'Tanpa kategori',...Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v.name]))},a.cat||'')}
-  <label class="wide"><input type="checkbox" name="wide" ${a.wide?'checked':''}> Tampilan lebar (untuk tabel perbandingan)</label>
+  <label class="wide check"><input type="checkbox" name="wide" ${a.wide?'checked':''}> Tampilan lebar (untuk tabel perbandingan)</label>
   <label class="wide">Isi artikel<textarea name="body" rows="16" required>${esc(a.body||'')}</textarea></label>
   <details class="wide"><summary>Cara menulis</summary><pre>${esc(FORMAT)}</pre></details>
   ${saveRow()}</form><div class="preview" aria-label="Pratinjau"></div></div>`
-  const form=detail.querySelector('#editor'),preview=detail.querySelector('.preview')
+  const form=detail.querySelector('#articleForm'),preview=detail.querySelector('.preview')
   const draw=()=>{const v=Object.fromEntries(new FormData(form));preview.innerHTML=article({...v,wide:!!v.wide},CATS,P)}
   form.oninput=draw;draw()
   preview.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()})
   submitting(form,v=>api('article',{...v,wide:!!v.wide,order:+v.order,version:a.version||0}))
-  dialog.showModal()
+  box.showModal()
  }
- function editPage(pg){
-  work.querySelector('#heading').textContent=pg.title
-  detail.innerHTML=`<div class="writer"><form id="editor" class="fields">
-  <label>Judul halaman<input name="title" value="${esc(pg.title)}" required maxlength="120"></label>
-  ${area('desc','Deskripsi di Google (maksimal 300 huruf)',pg.desc,2)}
-  <label>Isi halaman<textarea name="body" rows="20" required>${esc(pg.body)}</textarea></label>
-  <details><summary>Cara menulis</summary><pre>${esc(FORMAT)}</pre></details>
-  ${saveRow()}</form><div class="preview" aria-label="Pratinjau"></div></div>`
-  const form=detail.querySelector('#editor'),preview=detail.querySelector('.preview')
-  const draw=()=>{preview.innerHTML=staticPage({...pg,...Object.fromEntries(new FormData(form))},stores)}
-  form.oninput=draw;draw()
-  preview.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()})
-  submitting(form,v=>api('page',{...v,key:pg.key,version:pg.version}))
-  dialog.showModal()
- }
- work.querySelectorAll('.record.page').forEach((b,i)=>b.onclick=()=>editPage(pages[i]))
- work.querySelectorAll('.record.article-row').forEach((b,i)=>b.onclick=()=>edit(articles[i]))
- work.querySelector('#add').onclick=()=>edit()
+ openRows(work,i=>edit(articles[i]))
+ root.querySelector('#add').onclick=()=>edit()
 }
 
 // Words in square brackets, such as [nama perusahaan], that are not links or comparison tables.
@@ -358,37 +461,52 @@ export function photosForm(detail,{api,esc,P}){
  }
 }
 
-/* Kesiapan: what is still sample or missing before the shop takes real orders. */
-export function readinessTab(work,{api,esc,P,pages,shop,services}){
- const shown=P.filter(p=>(p.status??'tampil')==='tampil')
- const unchecked=shown.filter(p=>!p.verified),noPhoto=shown.filter(p=>!p.photo),temporary=shown.filter(p=>/^\/images\//.test(p.photo||''))
- const missing=f=>shown.filter(p=>!f(p)).map(p=>p.card)
- const drafts=pages.filter(pg=>needsFilling(pg.body)).map(pg=>pg.title)
+/* Kesiapan: what is still sample or missing before the shop takes real orders.
+   The same list feeds the Ringkasan card and the number next to Kesiapan in the menu. */
+export function readinessItems({P,pages,shop,services}){
+ const list=P.filter(isShown)
+ const unchecked=list.filter(p=>!p.verified),noPhoto=list.filter(p=>!p.photo),temporary=list.filter(p=>/^\/images\//.test(p.photo||''))
+ const missing=f=>list.filter(p=>!f(p))
+ const noDesc=missing(p=>p.desc),noSpec=missing(p=>p.specs?.length),noDims=missing(p=>p.dims),photos=[...noPhoto,...temporary]
+ const drafts=pages.filter(pg=>needsFilling(pg.body))
  const stores=Object.values(shop.stores||{}).filter(Boolean).length
- const item=(ok,title,detail='',names=[])=>`<li class="${ok?'ok':'todo'}"><b>${ok?'✓':'!'} ${esc(title)}</b>${detail?` <span>${esc(detail)}</span>`:''}${!ok&&names.length?`<small>${names.slice(0,40).map(esc).join(', ')}${names.length>40?', …':''}</small>`:''}</li>`
- const of=(list,what)=>list.length?list.length+' dari '+shown.length+' produk '+what+'.':'Semua produk lengkap.'
- work.innerHTML=`<div class="readiness">
- <p>Daftar ini menunjukkan data yang masih contoh atau belum lengkap sebelum toko menerima pesanan asli. Saat ini ${shown.length} produk tampil di toko.</p>
- <h3>Produk yang tampil</h3><ul>
- ${item(!unchecked.length,'Harga, stok, dan berat paket dicek owner',of(unchecked,'belum dicek'),unchecked.map(p=>p.card))}
- ${item(!noPhoto.length&&!temporary.length,'Foto produk resmi',[noPhoto.length&&noPhoto.length+' produk tanpa foto.',temporary.length&&temporary.length+' produk masih memakai foto sementara dari toko reseller.'].filter(Boolean).join(' ')||'Semua produk memakai foto yang diunggah.',[...noPhoto,...temporary].map(p=>p.card))}
- ${item(!missing(p=>p.desc).length,'Deskripsi',of(missing(p=>p.desc),'belum punya deskripsi'),missing(p=>p.desc))}
- ${item(!missing(p=>p.specs?.length).length,'Spesifikasi',of(missing(p=>p.specs?.length),'belum punya spesifikasi'),missing(p=>p.specs?.length))}
- ${item(!missing(p=>p.dims).length,'Ukuran paket untuk ongkir',of(missing(p=>p.dims),'belum punya ukuran paket'),missing(p=>p.dims))}
- </ul>
- <h3>Halaman dan pengaturan</h3><ul>
- ${item(!drafts.length,'Teks halaman',drafts.length?'Masih ada isian dalam kurung siku. Lengkapi di menu Konten.':'Semua halaman sudah diisi.',drafts)}
- ${item(stores>0,'Link toko marketplace resmi',stores?stores+' link terisi.':'Isi di menu Pengaturan.')}
- ${item(!!(shop.wa&&shop.contact),'WhatsApp dan alamat toko',shop.wa&&shop.contact?'':'Isi di menu Pengaturan.')}
- ${item(!!(services.mid||shop.bank),'Cara pembayaran',services.mid?'Midtrans aktif.':shop.bank?'Transfer bank manual.':'Isi rekening di Pengaturan atau aktifkan Midtrans di Integrasi.')}
- ${item(!!(shop.notify&&services.gmail),'Email notifikasi pesanan',shop.notify&&services.gmail?shop.notify:'Isi email di Pengaturan dan aktifkan Gmail di Integrasi.')}
- </ul>
- ${unchecked.length?`<div class="box"><p>Sebelum toko live, sembunyikan dulu produk yang belum dicek owner supaya harga contoh tidak terlihat pembeli. Produknya tidak terhapus dan bisa ditampilkan lagi dari menu Produk.</p>
- <button class="btn out" id="hide" type="button">Sembunyikan ${unchecked.length} produk yang belum dicek</button> <output></output></div>`:''}
+ const of=(n,what)=>n?n+' dari '+list.length+' produk '+what+'.':'Semua produk lengkap.'
+ const product=(bad,title,what,short,action)=>({group:'products',ok:!bad.length,title,detail:of(bad.length,what),names:bad.map(p=>p.card),short:bad.length+' produk '+short,href:'/admin/products',action})
+ return [
+  product(unchecked,'Harga, stok, dan berat paket dicek owner','belum dicek','belum dicek owner','Cek'),
+  {...product(photos,'Foto produk resmi','','belum punya foto resmi','Unggah'),
+   detail:[noPhoto.length&&noPhoto.length+' produk tanpa foto.',temporary.length&&temporary.length+' produk masih memakai foto sementara dari toko reseller.'].filter(Boolean).join(' ')||'Semua produk memakai foto yang diunggah.'},
+  product(noDesc,'Deskripsi','belum punya deskripsi','belum ada deskripsi','Isi'),
+  product(noSpec,'Spesifikasi','belum punya spesifikasi','belum ada spesifikasi','Isi'),
+  product(noDims,'Ukuran paket untuk ongkir','belum punya ukuran paket','belum ada ukuran paket','Isi'),
+  {group:'shop',ok:!drafts.length,title:'Teks halaman',detail:drafts.length?'Masih ada isian dalam kurung siku.':'Semua halaman sudah diisi.',names:drafts.map(pg=>pg.title),
+   short:drafts.length+' halaman masih berisi [isian]',href:'/admin/pages',action:'Isi'},
+  {group:'shop',ok:stores>0,title:'Link toko marketplace resmi',detail:stores?stores+' link terisi.':'Belum ada link toko.',short:'Link toko marketplace belum diisi',href:'/admin/settings#marketplace',action:'Isi'},
+  {group:'shop',ok:!!(shop.wa&&shop.contact),title:'WhatsApp dan alamat toko',detail:shop.wa&&shop.contact?'Sudah diisi.':'Belum lengkap.',short:'WhatsApp dan alamat toko belum lengkap',href:'/admin/settings#kontak',action:'Isi'},
+  {group:'shop',ok:!!(services.mid||shop.bank),title:'Cara pembayaran',detail:services.mid?'Midtrans aktif.':shop.bank?'Transfer bank manual.':'Isi rekening di Pengaturan atau aktifkan Midtrans di Integrasi.',
+   short:'Cara pembayaran belum diatur',href:'/admin/settings#pembayaran',action:'Atur'},
+  {group:'shop',ok:!!(shop.notify&&services.gmail),title:'Email notifikasi pesanan',detail:shop.notify&&services.gmail?shop.notify:'Isi email di Pengaturan dan aktifkan Gmail di Integrasi.',
+   short:'Email notifikasi pesanan belum aktif',href:'/admin/integrations',action:'Atur'}
+ ]
+}
+
+export function readinessTab({work,top,api,esc,P,pages,shop,services}){
+ const items=readinessItems({P,pages,shop,services}),done=items.filter(x=>x.ok).length
+ const unchecked=P.filter(p=>isShown(p)&&!p.verified).length
+ top({title:'Kesiapan',sub:'Data yang masih contoh atau belum lengkap sebelum toko menerima pesanan asli.'})
+ const row=x=>`<li class="${x.ok?'ok':'todo'}">${icon(x.ok?'check':'alert')}<div><b>${esc(x.title)}</b><span>${esc(x.detail)}</span>
+  ${!x.ok&&x.names?.length?`<small>${x.names.slice(0,40).map(esc).join(', ')}${x.names.length>40?', …':''}</small>`:''}</div>${x.ok?'':`<a class="adm-link" href="${x.href}">${x.action}</a>`}</li>`
+ const card=(title,group)=>`<section class="adm-card"><div class="adm-ch"><h2>${title}</h2></div><ul class="adm-check">${items.filter(x=>x.group===group).map(row).join('')}</ul></section>`
+ work.innerHTML=`<div class="adm-stack">
+ <section class="adm-card"><div class="adm-ready"><div class="adm-rl"><span>Siap untuk live</span><b>${done} dari ${items.length} beres</b></div><div class="adm-bar"><i style="width:${Math.round(done/items.length*100)}%"></i></div></div></section>
+ ${card('Produk yang tampil ('+P.filter(isShown).length+')','products')}
+ ${card('Halaman dan pengaturan','shop')}
+ ${unchecked?`<section class="adm-card"><div class="adm-sec"><p>Sebelum toko live, sembunyikan dulu produk yang belum dicek owner supaya harga contoh tidak terlihat pembeli. Produknya tidak terhapus dan bisa ditampilkan lagi dari menu Produk.</p>
+ <button class="btn out" id="hide" type="button">Sembunyikan ${unchecked} produk yang belum dicek</button> <output></output></div></section>`:''}
  </div>`
  const hide=work.querySelector('#hide')
  if(hide)hide.onclick=async()=>{
-  const out=work.querySelector('.readiness output')
+  const out=hide.parentNode.querySelector('output')
   if(!hide.dataset.sure){hide.dataset.sure='1';hide.textContent='Klik sekali lagi untuk menyembunyikan';return}
   hide.disabled=true
   try{const r=await api('hide-unverified');out.textContent=r.hidden+' produk disembunyikan. Memuat ulang…';setTimeout(()=>location.reload(),700)}
