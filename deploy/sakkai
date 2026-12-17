@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Everyday commands for the Sakkai Pro server. deploy/install.sh links this file as /usr/local/bin/sakkai.
+set -euo pipefail
+APP_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+ENV_FILE=/etc/sakkai-pro/env
+[ "$(id -u)" -eq 0 ] || exec sudo "$(readlink -f "$0")" "$@"
+[ -f "$ENV_FILE" ] || { echo "Belum terpasang. Jalankan dulu: sudo bash $APP_DIR/deploy/install.sh <domain>"; exit 1; }
+
+setting(){ sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
+DATA_DIR="$(setting DATA_DIR)"; BACKUP_DIR="$(setting BACKUP_DIR)"; PORT="$(setting PORT)"
+die(){ printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+# Runs a command as the shop's user with the shop's settings, like the service does.
+# shellcheck source=/dev/null
+as_shop(){ (cd "$APP_DIR" && set -a && . "$ENV_FILE" && set +a && runuser -u sakkai -- "$@"); }
+healthy(){ for _ in $(seq 1 15); do curl -fs -o /dev/null "http://127.0.0.1:${PORT:-3000}/robots.txt" && return 0; sleep 1; done; return 1; }
+backup(){ systemctl start sakkai-backup.service && journalctl -u sakkai-backup.service -n 1 --no-pager -o cat; }
+
+case "${1:-help}" in
+status)
+  systemctl --no-pager --lines=0 status sakkai-pro.service caddy.service sakkai-backup.timer || true
+  echo; echo "Versi kode: $(git -C "$APP_DIR" log -1 --format='%h %s (%cd)' --date=short)"
+  echo "Google (INDEXING): $(setting INDEXING)"
+  echo "Backup terbaru:"; ls -1t "$BACKUP_DIR" 2>/dev/null | head -n 3 | sed 's/^/  /';;
+logs)
+  shift; journalctl -u sakkai-pro.service --no-pager -n 100 "$@";;
+restart)
+  systemctl restart sakkai-pro.service
+  healthy && echo "Toko berjalan." || die "Toko tidak mau jalan. Lihat: sudo sakkai logs";;
+backup)
+  backup; echo "Folder backup: $BACKUP_DIR";;
+update)
+  echo "Backup dulu sebelum memperbarui..."; backup
+  prev="$(git -C "$APP_DIR" rev-parse HEAD)"
+  git -C "$APP_DIR" pull --ff-only
+  [ "$(git -C "$APP_DIR" rev-parse HEAD)" != "$prev" ] || { echo "Sudah versi terbaru."; exit 0; }
+  chmod -R go+rX,go-w "$APP_DIR"; chmod 755 "$APP_DIR/deploy/sakkai"
+  /usr/local/bin/node --check "$APP_DIR/server.js"
+  systemctl restart sakkai-pro.service
+  if healthy; then
+    echo "Diperbarui ke: $(git -C "$APP_DIR" log -1 --format='%h %s')"
+  else
+    echo "Versi baru gagal jalan. Kembali ke versi sebelumnya..."
+    git -C "$APP_DIR" reset --hard "$prev"; chmod 755 "$APP_DIR/deploy/sakkai"
+    systemctl restart sakkai-pro.service
+    healthy && echo "Toko kembali berjalan dengan versi lama." || echo "Toko masih mati. Pulihkan backup terakhir: sudo sakkai restore <file>"
+    exit 1
+  fi;;
+restore)
+  file="${2:-}"
+  [ -f "$file" ] || die "Pakai: sudo sakkai restore $BACKUP_DIR/sakkai-....tar.gz"
+  read -r -p "Data toko sekarang diganti dengan isi $file. Ketik YA untuk lanjut: " answer
+  [ "$answer" = YA ] || die "Dibatalkan."
+  systemctl stop sakkai-pro.service
+  old="$DATA_DIR.sebelum-restore-$(date +%Y%m%d-%H%M%S)"
+  mv "$DATA_DIR" "$old"
+  install -d -m 700 -o sakkai -g sakkai "$DATA_DIR"
+  tar -xzf "$file" -C "$DATA_DIR"
+  chown -R sakkai:sakkai "$DATA_DIR"
+  systemctl start sakkai-pro.service
+  healthy && echo "Selesai. Data sebelum restore disimpan di $old" || die "Toko tidak mau jalan. Data lama ada di $old";;
+password)
+  # Prints a new random admin password and signs the admin out everywhere.
+  as_shop /usr/local/bin/node "$APP_DIR/server.js" reset | sed 's/^Admin password (save now):/Password admin baru (simpan sekarang):/';;
+2fa)
+  as_shop /usr/local/bin/node "$APP_DIR/server.js" 2fa;;
+2fa-off)
+  as_shop /usr/local/bin/node "$APP_DIR/server.js" 2fa-off;;
+google)
+  case "${2:-}" in on) v=1;; off) v=0;; *) die "Pakai: sudo sakkai google on | off";; esac
+  sed -i "s/^INDEXING=.*/INDEXING=$v/" "$ENV_FILE"
+  systemctl restart sakkai-pro.service
+  [ "$v" = 1 ] && echo "Toko sekarang boleh muncul di Google." || echo "Toko disembunyikan dari Google.";;
+*)
+  cat <<EOF
+Perintah server Sakkai Pro (jalankan dengan sudo):
+  sakkai status            keadaan toko, HTTPS, versi kode dan backup terbaru
+  sakkai logs              100 baris catatan terakhir (tambah -f untuk mengikuti)
+  sakkai restart           nyalakan ulang toko
+  sakkai backup            buat backup sekarang (otomatis tiap malam 02.30 WIB)
+  sakkai update            backup, ambil kode terbaru dari GitHub, nyalakan ulang
+  sakkai restore <file>    kembalikan data dari file backup
+  sakkai password          buat password admin baru
+  sakkai 2fa | 2fa-off     nyalakan atau matikan login 2 langkah admin
+  sakkai google on | off   izinkan atau larang Google menampilkan toko
+EOF
+esac

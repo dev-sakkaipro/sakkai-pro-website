@@ -1,0 +1,38 @@
+# Installed by deploy/install.sh as /etc/systemd/system/sakkai-pro.service (@APP_DIR@ is filled in).
+[Unit]
+Description=Sakkai Pro toko online
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sakkai
+Group=sakkai
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=/etc/sakkai-pro/env
+ExecStart=/usr/local/bin/node @APP_DIR@/server.js
+Restart=always
+RestartSec=3
+UMask=0077
+# The shop may only write to its data folder.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sakkai-pro
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+# Installed by deploy/install.sh as /etc/systemd/system/sakkai-backup.service. Started daily by sakkai-backup.timer.
+[Unit]
+Description=Backup data Sakkai Pro
+
+[Service]
+Type=oneshot
+User=sakkai
+Group=sakkai
+EnvironmentFile=/etc/sakkai-pro/env
+ExecStart=/usr/local/bin/node @APP_DIR@/deploy/backup.js
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sakkai-pro /var/backups/sakkai-pro
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=

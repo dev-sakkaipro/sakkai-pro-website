@@ -30,7 +30,9 @@ The store starts in **Mode uji**. Use fictional contact details. Test orders per
 
 ## Hosting and data
 
-Run a single Node process with persistent writable storage. Serve the app at the domain root through an HTTPS reverse proxy. Forward to 127.0.0.1:3000 on the same host. Set SECURE_COOKIE=1 when serving over HTTPS. Keep the data directory private. Configure request limits at the proxy. Built-in rate limits use the connecting address, which may be shared behind a proxy. Review limits for expected traffic.
+For a VPS, [DEPLOY.md](DEPLOY.md) and `deploy/install.sh` set up everything below: the service, HTTPS, the settings and nightly backups.
+
+Run a single Node process with persistent writable storage. Serve the app at the domain root through an HTTPS reverse proxy. Forward to 127.0.0.1:3000 on the same host. Set SECURE_COOKIE=1 when serving over HTTPS. Keep the data directory private. Configure request limits at the proxy. Built-in rate limits use the connecting address, or with TRUST_PROXY=1 the address the proxy forwards. Review limits for expected traffic.
 
 | Environment variable | Default |
 |---|---|
@@ -41,8 +43,9 @@ Run a single Node process with persistent writable storage. Serve the app at the
 | SECURE_COOKIE | 0 for local HTTP |
 | STORE_URL | Public https address of the shop, used for payment return links, canonical links and the sitemap. |
 | INDEXING | 0. Every page carries noindex and robots.txt blocks crawlers. Set 1 only on the real shop. |
+| TRUST_PROXY | 0. Set 1 behind a reverse proxy on the same server, so rate limits use the visitor address from X-Forwarded-For. |
 
-The first start imports seed.json once. Later changes are stored in data/shop.sqlite. Back up the whole data directory with the server stopped, including integrations.key. Store the backup privately. Losing the key prevents recovery of saved integration profiles. To restore, stop the server and put the backed-up directory in place. Keep backups private. Orders contain customer contact details and addresses. Use the same DATA_DIR for password resets.
+The first start imports seed.json once. Later changes are stored in data/shop.sqlite. Back up the whole data directory, including integrations.key: `node deploy/backup.js` does this while the server runs (see DEPLOY.md). Store the backup privately. Losing the key prevents recovery of saved integration profiles. To restore, stop the server and put the backed-up directory in place. Keep backups private. Orders contain customer contact details and addresses. Use the same DATA_DIR for password resets.
 
 ## Search engines (SEO)
 

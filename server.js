@@ -83,6 +83,15 @@ function str(v,max=150,min=1){check(typeof v==='string'&&v.trim().length>=min&&v
 function num(v,max=1000000000,min=0){check(Number.isInteger(v)&&v>=min&&v<=max);return v}
 function email(v){v=str(v).toLowerCase();check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),'Periksa alamat email.');return v}
 const buckets=new Map()
+// Behind the HTTPS proxy on the same server every request arrives from 127.0.0.1, so the limits below
+// would count all visitors together. With TRUST_PROXY=1 the address that the proxy added last to
+// X-Forwarded-For is used instead, and only for connections from this machine.
+const trustProxy=process.env.TRUST_PROXY==='1'
+function clientIp(req){
+ const peer=req.socket.remoteAddress||''
+ if(!trustProxy||!/^(127\.|::1$|::ffff:127\.)/.test(peer))return peer
+ return String(req.headers['x-forwarded-for']||'').split(',').map(s=>s.trim()).filter(Boolean).at(-1)||peer
+}
 function limit(key,n){
  let a=buckets.get(key)
  if(!a||a.until<Date.now()){a={count:0,until:Date.now()+60000};buckets.set(key,a)}
@@ -442,7 +451,7 @@ async function api(path,b,req,res){
  const admin=user==='admin',shop=get('shop')
  const {services}=providers(shop.live)
  const cookie=(v,age)=>res.setHeader('Set-Cookie','sp='+v+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+age+(secure?'; Secure':''))
- const ip=req.socket.remoteAddress
+ const ip=clientIp(req)
  if(path==='/api/store'){
  const {bank,...settings}=shop;settings.services=services
  const products=all("select body from docs where kind='product'")
@@ -551,7 +560,7 @@ createServer(async(req,res)=>{
  const type=String(req.headers['content-type']||'')
  check(req.method==='POST'&&req.headers['x-shop']==='1'&&Object.hasOwn(KINDS,type),'Permintaan tidak valid.',403)
  check(sessionUser(req)==='admin','Khusus admin.',403)
- limit(req.socket.remoteAddress+'upload',60)
+ limit(clientIp(req)+'upload',60)
  let size=0,chunks=[]
  for await(const part of req){size+=part.length;check(size<=5*1024*1024,'Foto maksimal 5 MB.',413);chunks.push(part)}
  return res.end(JSON.stringify(storeUpload(type,Buffer.concat(chunks))))
